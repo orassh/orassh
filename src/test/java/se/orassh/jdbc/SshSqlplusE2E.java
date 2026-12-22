@@ -3,7 +3,6 @@ package se.orassh.jdbc;
 import com.jcraft.jsch.ChannelExec;
 import com.jcraft.jsch.JSch;
 import com.jcraft.jsch.Session;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -14,11 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** Logs in over SSH with a per-run key and runs a query in sqlplus. */
 class SshSqlplusE2E {
-
-    @AfterAll
-    static void stopEnvironment() {
-        TestEnvironment.stop();
-    }
 
     @Test
     void selectOneFromDual() throws Exception {

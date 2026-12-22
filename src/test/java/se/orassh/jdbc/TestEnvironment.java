@@ -67,6 +67,40 @@ final class TestEnvironment {
         }
     }
 
+    /** Name of the container, as testenv.sh uses it. */
+    private static String containerName() {
+        String name = System.getenv("ORASSH_TESTENV_NAME");
+        return name == null || name.isEmpty() ? "orassh-testenv" : name;
+    }
+
+    /** Runs a bash script inside the container as the oracle user (login shell, so ORACLE_HOME is set). */
+    String shell(String script) throws IOException, InterruptedException {
+        return docker(null, "exec", "-i", "-u", "oracle", containerName(), "bash", "-lc", script);
+    }
+
+    /** Runs SQL as sysdba inside the container, in the root container unless the SQL switches. */
+    String sysdba(String sql) throws IOException, InterruptedException {
+        return docker(sql + "\nexit\n", "exec", "-i", "-u", "oracle", containerName(),
+                "bash", "-lc", "sqlplus -s -L / as sysdba");
+    }
+
+    private static String docker(String stdin, String... args) throws IOException, InterruptedException {
+        String[] cmd = new String[args.length + 1];
+        cmd[0] = "docker";
+        System.arraycopy(args, 0, cmd, 1, args.length);
+        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        if (stdin != null) {
+            p.getOutputStream().write(stdin.getBytes(StandardCharsets.UTF_8));
+        }
+        p.getOutputStream().close();
+        byte[] out = p.getInputStream().readAllBytes();
+        if (!p.waitFor(5, TimeUnit.MINUTES)) {
+            p.destroyForcibly();
+            throw new IOException("docker " + args[0] + " timed out");
+        }
+        return new String(out, StandardCharsets.UTF_8);
+    }
+
     private static String run(String stdin, String command) throws IOException, InterruptedException {
         Path script = Paths.get("testenv", "testenv.sh").toAbsolutePath();
         Process p = new ProcessBuilder(script.toString(), command)
