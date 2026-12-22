@@ -8,7 +8,7 @@ import java.sql.SQLFeatureNotSupportedException;
 import java.util.Properties;
 import java.util.logging.Logger;
 
-/** The orassh JDBC driver. Empty for now: it accepts no URL. */
+/** The orassh JDBC driver. It parses URLs; connecting is not implemented yet. */
 public class Driver implements java.sql.Driver {
 
     static {
@@ -21,12 +21,16 @@ public class Driver implements java.sql.Driver {
 
     @Override
     public Connection connect(String url, Properties info) throws SQLException {
-        return null; // JDBC: null means "this URL is not for this driver"
+        if (!acceptsURL(url)) {
+            return null; // JDBC: null means "this URL is not for this driver"
+        }
+        ConnectionUrl.parse(url, info);
+        throw new SQLException("orassh: connecting is not implemented yet", ConnectionUrl.SQLSTATE);
     }
 
     @Override
     public boolean acceptsURL(String url) {
-        return false;
+        return ConnectionUrl.accepts(url);
     }
 
     @Override

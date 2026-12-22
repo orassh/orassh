@@ -15,9 +15,57 @@ Early development. There is no usable release yet.
 
 The driver opens an SSH session to the remote host, starts `sqlplus`
 there, sends SQL to it and turns the text output into JDBC result
-sets. To the client it looks like an ordinary JDBC connection:
+sets. To the client it looks like an ordinary JDBC connection (see
+[Connection URL](#connection-url)):
 
     jdbc:orassh://user@host/SERVICE
+
+## Connection URL
+
+    jdbc:orassh://[sshuser@]host[:port]/database[?property=value&property=value]
+
+`sqlplus` runs on the SSH host, so the URL names the SSH host, not the
+database listener.
+
+- `host` is required. `port` is the SSH port (default 22). Write IPv6
+  addresses in brackets: `[::1]`.
+- `sshuser` is the SSH login. If it is left out, the `ssh.user` property
+  is used; if both are missing the URL is rejected.
+- `database` is what is passed to `sqlplus` after the `@`. What it means
+  is set by `dbType`: `service` (default, a service name), `sid`, or `tns`
+  (an alias in `tnsnames.ora` on the host).
+- Values after `=` are URL-encoded (`%40` for `@`).
+- Do not put a password in the URL, because URLs end up in logs and
+  history. `user:password@` is rejected; use the properties below.
+
+Examples:
+
+    jdbc:orassh://oracle@db1.example.com/ORCLPDB1
+    jdbc:orassh://oracle@db1.example.com:2222/ORCL?dbType=sid
+    jdbc:orassh://oracle@db1.example.com/PROD?dbType=tns&ssh.keyFile=/home/me/.ssh/id_ed25519
+
+### Properties
+
+Set them in the URL query, in the `Properties` passed to the driver, or
+in the Advanced tab of an IntelliJ data source. If a property is given in
+both places, the `Properties` value wins. Unknown properties are rejected
+(`Unknown property: <name>`), so a typo is not silently ignored.
+
+| Name | Meaning | Default |
+|---|---|---|
+| `user`, `password` | Database user and password (standard JDBC) | required |
+| `ssh.user` | SSH user, if not in the URL | none |
+| `ssh.password` | SSH password | none |
+| `ssh.keyFile` | Path to the private key | `~/.ssh/id_ed25519`, then `~/.ssh/id_rsa`, if present |
+| `ssh.keyPassphrase` | Passphrase of the key | none |
+| `dbType` | `service`, `sid` or `tns` | `service` |
+| `sqlplus.path` | Path to `sqlplus` on the host | `sqlplus` (from `PATH`) |
+| `env.<NAME>` | Environment variable set before `sqlplus` starts, for example `env.ORACLE_HOME`, `env.TNS_ADMIN`, `env.NLS_LANG` | none |
+
+A malformed URL makes `connect` throw an `SQLException` with SQLState
+`08001`. `Driver.acceptsURL` is true for every URL that starts with
+`jdbc:orassh:` (case-sensitive), so a broken URL gets a real error
+message instead of "no suitable driver".
 
 ## Building and testing
 
