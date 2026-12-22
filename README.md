@@ -19,6 +19,24 @@ sets. To the client it looks like an ordinary JDBC connection:
 
     jdbc:orassh://user@host/SERVICE
 
+## Building and testing
+
+Java 11 or later and Maven (the wrapper is included) are needed:
+
+    ./mvnw verify
+
+The unit tests run without network or database. The end-to-end tests
+(`*E2E`) need Docker: they start Oracle Free with `sshd` in one container
+with `testenv/testenv.sh`, log in over SSH with a key pair generated for
+the run, and remove the container when the tests are done, also when a
+test fails. The first run downloads the image (about 1 GB) and takes a
+few minutes. CI runs the same script.
+
+To start and stop the environment by hand:
+
+    testenv/testenv.sh start
+    testenv/testenv.sh stop
+
 ## Trademarks
 
 Oracle and SQL*Plus are trademarks of Oracle Corporation. This project
