@@ -75,8 +75,8 @@ a terminal (PTY) on the host with echo off, and logs in to the database.
 The database password is sent over the encrypted SSH channel and never
 appears on a command line. `close()` ends `sqlplus` and the SSH session;
 `isValid(timeout)` runs a trivial query and is `false` once the
-connection is lost. Metadata, prepared and callable statements are not
-implemented yet.
+connection is lost. Prepared and callable statements are not implemented
+yet.
 
 Failures are `SQLException`s:
 
@@ -141,6 +141,70 @@ transaction. Do not open a second statement on one thread before the first
 `close()` on a half-read `ResultSet` interrupt the statement with Ctrl-C.
 `sqlplus` answers `ORA-01013`, the driver reads away the rest of the output,
 and the session is ready for the next statement.
+
+## Metadata
+
+`Connection.getMetaData()` gives what a database client needs to show the
+database. Everything is read from the `ALL_*` views, so the login sees what
+it may see and nothing needs DBA rights. Oracle has no catalogs in the JDBC
+sense: the `catalog` argument is ignored and `catalog` columns are `null`;
+a schema is an Oracle user. Patterns (`%`, `_`, `\` as escape) work as in
+JDBC, `null` means all, and names are matched as they are stored (capitals).
+
+| Method | Gives |
+|---|---|
+| `getSchemas()`, `getSchemas(catalog, pattern)` | `TABLE_SCHEM`, `TABLE_CATALOG` (`ALL_USERS`) |
+| `getCatalogs()` | nothing |
+| `getTableTypes()` | `SYSTEM TABLE`, `TABLE`, `VIEW` |
+| `getTables(catalog, schemaPattern, tablePattern, types)` | tables and views with `REMARKS`; tables and views owned by `SYS` and `SYSTEM` are `SYSTEM TABLE`; `types == null` is all |
+| `getColumns(catalog, schemaPattern, tablePattern, columnPattern)` | the JDBC columns from `ALL_TAB_COLUMNS`, in table order |
+| `getPrimaryKeys(catalog, schema, table)` | `COLUMN_NAME`, `KEY_SEQ`, `PK_NAME` |
+| `getIndexInfo(catalog, schema, table, unique, approximate)` | indexes and their columns; `TYPE` is always `tableIndexOther`; `unique` leaves out non-unique indexes |
+| `getTypeInfo()` | `VARCHAR2`, `NUMBER`, `DATE`, `TIMESTAMP` |
+| `getImportedKeys`, `getExportedKeys`, `getCrossReference` | not implemented yet: `SQLFeatureNotSupportedException` |
+| procedures, functions, user-defined types, privileges | empty answers |
+
+A table that does not exist, or one the login may not see, gives an empty
+answer, not an error. Metadata queries run in the same session as other
+statements, so they wait for an open `ResultSet` to be read or closed, and
+they leave no transaction open. The answers are read in full before they are
+returned. A closed connection throws `SQLException` with SQLState `08003`.
+
+`ResultSet.getMetaData()` gives the column name or alias as `sqlplus` writes
+it, and the type. For a query of the form `SELECT * FROM [schema.]table` or
+`SELECT col, col FROM [schema.]table [WHERE ...]` (no aliases, no joins) the
+type name, size, nullability, table and schema come from `ALL_TAB_COLUMNS`:
+`NUMBER(10,2)` is precision 10 and scale 2, a `NUMBER` without either is
+precision 0 and scale -127, text has the declared length. For other queries
+the size is taken from the values read so far, nullability is unknown, and
+the table and schema names are empty. A column index outside the result
+throws `SQLException` with SQLState `S1002` and the text
+`Invalid column index: 5`.
+
+## Using orassh in a database client
+
+Build the standalone jar with `./mvnw package`: `target/orassh-<version>.jar`
+holds the driver and its one dependency.
+
+IntelliJ IDEA / DataGrip:
+
+1. *Database → + → Driver* (or *Data Source → Drivers*). Name: `orassh`.
+2. Under *Driver Files* add the orassh jar (`orassh-<version>.jar`, the standalone jar from the build).
+3. *Class*: `se.orassh.jdbc.Driver`.
+4. *URL template*: `jdbc:orassh://{host::localhost}[:{port::22}]/{database}[?<&,{:identifier}={:param}>]`.
+   The template has no user part: IntelliJ fills `{user}` from the *User* field, and that is the database user, not the SSH user.
+5. Create a *Data Source* with that driver and fill in:
+   - *Host* = the SSH host, *Port* = the SSH port (22).
+   - *User* and *Password* = the **database** user and password (properties `user`, `password`).
+   - *Database* = the name passed to `sqlplus`. What it means is set by `dbType`: a service name (default), a SID, or a `tnsnames.ora` alias.
+   - Tab *Advanced*: `ssh.user` is **required** (the SSH login). `ssh.keyFile`, `ssh.password`, `ssh.keyPassphrase`, `ssh.strictHostKey`, `dbType` (`service`, `sid` or `tns`) and the other properties from the [property table](#properties) are optional, with the same names.
+6. *Test Connection*, then the *Schemas* tab: pick which schemas to show.
+
+Without `ssh.user` the URL is rejected (`SQLException`, SQLState `08001`)
+and *Test Connection* shows the error.
+
+Other clients (DBeaver, SQuirreL) need the same three things: the jar, the
+class name and the URL (without a user part, with `ssh.user` as a property).
 
 ## Building and testing
 
