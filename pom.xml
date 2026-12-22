@@ -79,7 +79,11 @@
         <configuration>
           <includes>
             <include>**/*E2E.java</include>
+            <include>**/*IT.java</include>
           </includes>
+          <systemPropertyVariables>
+            <orassh.jar>${project.build.directory}/${project.build.finalName}.jar</orassh.jar>
+          </systemPropertyVariables>
         </configuration>
         <executions>
           <execution>
