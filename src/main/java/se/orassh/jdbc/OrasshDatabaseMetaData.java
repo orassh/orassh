@@ -223,7 +223,7 @@ final class OrasshDatabaseMetaData implements DatabaseMetaData {
     @Override
     public ResultSet getColumns(String catalog, String schemaPattern, String tableNamePattern, String columnNamePattern) throws SQLException {
         String sql = "SELECT c.OWNER, c.TABLE_NAME, c.COLUMN_NAME, c.DATA_TYPE, c.DATA_LENGTH, c.CHAR_LENGTH, c.DATA_PRECISION,"
-                + " c.DATA_SCALE, c.NULLABLE, c.COLUMN_ID, m.COMMENTS, c.DATA_DEFAULT FROM ALL_TAB_COLUMNS c"
+                + " c.DATA_SCALE, c.NULLABLE, c.COLUMN_ID, m.COMMENTS, c.DATA_DEFAULT FROM ALL_TAB_COLS c"
                 + " LEFT JOIN ALL_COL_COMMENTS m ON m.OWNER = c.OWNER AND m.TABLE_NAME = c.TABLE_NAME AND m.COLUMN_NAME = c.COLUMN_NAME"
                 + " WHERE c.HIDDEN_COLUMN = 'NO'"
                 + like("c.OWNER", schemaPattern) + like("c.TABLE_NAME", tableNamePattern) + like("c.COLUMN_NAME", columnNamePattern)
