@@ -21,8 +21,9 @@ import java.util.Properties;
 import java.util.concurrent.Executor;
 
 /**
- * A JDBC connection backed by {@code sqlplus} in an SSH session. Logging in and closing work;
- * statements and metadata come in later steps and throw {@link SQLFeatureNotSupportedException}.
+ * A JDBC connection backed by {@code sqlplus} in an SSH session. Plain statements work; prepared
+ * and callable statements, savepoints and metadata come in later steps and throw
+ * {@link SQLFeatureNotSupportedException}.
  */
 final class OrasshConnection implements Connection {
 
@@ -67,7 +68,18 @@ final class OrasshConnection implements Connection {
 
     // ---- plain state -----------------------------------------------------------------------
 
-    @Override public void setAutoCommit(boolean autoCommit) throws SQLException { open(); this.autoCommit = autoCommit; }
+    @Override
+    public void setAutoCommit(boolean autoCommit) throws SQLException {
+        open();
+        if (autoCommit == this.autoCommit) {
+            return;
+        }
+        if (autoCommit) {
+            session.command("commit;"); // switching it on commits what is pending, as JDBC says
+        }
+        session.command("set autocommit " + (autoCommit ? "on" : "off"));
+        this.autoCommit = autoCommit;
+    }
     @Override public boolean getAutoCommit() throws SQLException { open(); return autoCommit; }
     @Override public void setReadOnly(boolean readOnly) throws SQLException { open(); this.readOnly = readOnly; }
     @Override public boolean isReadOnly() throws SQLException { open(); return readOnly; }
@@ -93,9 +105,25 @@ final class OrasshConnection implements Connection {
 
     // ---- later steps -----------------------------------------------------------------------
 
-    @Override public Statement createStatement() throws SQLException { throw todo("statements"); }
-    @Override public Statement createStatement(int type, int concurrency) throws SQLException { throw todo("statements"); }
-    @Override public Statement createStatement(int type, int concurrency, int holdability) throws SQLException { throw todo("statements"); }
+    @Override
+    public Statement createStatement() throws SQLException {
+        open();
+        return new OrasshStatement(this, session);
+    }
+
+    @Override
+    public Statement createStatement(int type, int concurrency) throws SQLException {
+        if (type != java.sql.ResultSet.TYPE_FORWARD_ONLY || concurrency != java.sql.ResultSet.CONCUR_READ_ONLY) {
+            throw new SQLFeatureNotSupportedException("orassh: only forward-only, read-only result sets are supported");
+        }
+        return createStatement();
+    }
+
+    @Override
+    public Statement createStatement(int type, int concurrency, int holdability) throws SQLException {
+        return createStatement(type, concurrency);
+    }
+
     @Override public PreparedStatement prepareStatement(String sql) throws SQLException { throw todo("prepared statements"); }
     @Override public PreparedStatement prepareStatement(String sql, int type, int concurrency) throws SQLException { throw todo("prepared statements"); }
     @Override public PreparedStatement prepareStatement(String sql, int type, int concurrency, int holdability) throws SQLException { throw todo("prepared statements"); }
@@ -105,8 +133,24 @@ final class OrasshConnection implements Connection {
     @Override public CallableStatement prepareCall(String sql) throws SQLException { throw todo("callable statements"); }
     @Override public CallableStatement prepareCall(String sql, int type, int concurrency) throws SQLException { throw todo("callable statements"); }
     @Override public CallableStatement prepareCall(String sql, int type, int concurrency, int holdability) throws SQLException { throw todo("callable statements"); }
-    @Override public void commit() throws SQLException { throw todo("commit"); }
-    @Override public void rollback() throws SQLException { throw todo("rollback"); }
+    @Override
+    public void commit() throws SQLException {
+        open();
+        if (autoCommit) {
+            throw new SQLException("commit cannot be called while auto-commit is on", "25000");
+        }
+        session.command("commit;");
+    }
+
+    @Override
+    public void rollback() throws SQLException {
+        open();
+        if (autoCommit) {
+            throw new SQLException("rollback cannot be called while auto-commit is on", "25000");
+        }
+        session.command("rollback;");
+    }
+
     @Override public void rollback(Savepoint savepoint) throws SQLException { throw todo("savepoints"); }
     @Override public Savepoint setSavepoint() throws SQLException { throw todo("savepoints"); }
     @Override public Savepoint setSavepoint(String name) throws SQLException { throw todo("savepoints"); }

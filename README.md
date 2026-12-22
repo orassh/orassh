@@ -75,7 +75,8 @@ a terminal (PTY) on the host with echo off, and logs in to the database.
 The database password is sent over the encrypted SSH channel and never
 appears on a command line. `close()` ends `sqlplus` and the SSH session;
 `isValid(timeout)` runs a trivial query and is `false` once the
-connection is lost. Statements and metadata are not implemented yet.
+connection is lost. Metadata, prepared and callable statements are not
+implemented yet.
 
 Failures are `SQLException`s:
 
@@ -91,6 +92,55 @@ Failures are `SQLException`s:
 | Connection lost | `08006` | `The connection to ... was lost` |
 
 The Oracle error number is available with `getErrorCode()`.
+
+## Running SQL
+
+`Connection.createStatement()` gives a `Statement` that sends its SQL to
+`sqlplus` and reads the answer as CSV.
+
+- **Queries:** `SELECT` and `WITH` through `executeQuery` give a forward-only,
+  read-only `ResultSet`. Text, numbers and dates are supported. `NULL` is
+  `null`; Oracle itself does not tell an empty string from `NULL`. A
+  column's type comes from its first row: a number is `NUMERIC`, text that
+  looks like `YYYY-MM-DD HH24:MI:SS[.FF]` is `TIMESTAMP` (`getDate`,
+  `getTime` and `getTimestamp` read it), anything else is `VARCHAR`. The
+  driver sets the session's `NLS_DATE_FORMAT`, `NLS_TIMESTAMP_FORMAT` and
+  `NLS_NUMERIC_CHARACTERS` to get a format it can read; an `ALTER SESSION`
+  that changes them changes how dates and numbers are read.
+- **Changes:** `INSERT`, `UPDATE`, `DELETE` and `MERGE` through
+  `executeUpdate` give the number of rows. `CREATE`, `ALTER` (including
+  `ALTER SESSION`), `DROP` and other DDL give 0. `COMMIT` and `ROLLBACK`
+  work as SQL, and as `Connection.commit()`, `rollback()` and
+  `setAutoCommit`. Auto-commit is on by default.
+- **Errors:** an `ORA-` or `SP2-` error becomes an `SQLException` with the
+  Oracle number in `getErrorCode()`.
+- **Not allowed:** `sqlplus` commands such as `HOST`, `!`, `SPOOL`, `EXIT`
+  and `SET` throw an `SQLException` and nothing is run. So does a second
+  statement after a semicolon, a line with only `/`, and a line longer than
+  4000 characters. PL/SQL blocks, `CREATE PROCEDURE` and similar, and
+  `CallableStatement` throw `SQLFeatureNotSupportedException`: they come later.
+
+### Fetching in batches
+
+The result is read as it is needed. Each batch is `min(fetchSize, 500)` rows,
+and 500 when no fetch size is set (0): a lower value is followed, a higher
+one stops at 500. The number is sent to `sqlplus` as `SET ARRAYSIZE` before
+the query, and `sqlplus` is held back while the driver has that many lines
+waiting, so a big result is never held in memory. `ResultSet.getFetchSize()`
+returns the size in use.
+
+### One statement at a time
+
+A `sqlplus` session has one active statement. A new statement on the same
+`Connection` waits until the one before it is read to the end or closed
+(also from another thread), and everything stays in the same session and
+transaction. Do not open a second statement on one thread before the first
+`ResultSet` is read or closed: it waits for ever.
+
+`Statement.cancel()`, `setQueryTimeout` (an `SQLTimeoutException`) and
+`close()` on a half-read `ResultSet` interrupt the statement with Ctrl-C.
+`sqlplus` answers `ORA-01013`, the driver reads away the rest of the output,
+and the session is ready for the next statement.
 
 ## Building and testing
 

@@ -12,12 +12,13 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -35,15 +36,26 @@ final class SqlplusSession implements AutoCloseable {
     private static final String TTY_MARKER = "ORASSH_TTY";
     private static final String READY_MARKER = "ORASSH_READY";
     private static final String END_MARKER = "ORASSH_END";
+    /** Lines per page: sqlplus repeats the header after this many rows. */
+    static final int PAGE_SIZE = 50000;
+    /** The most rows fetched at a time, whatever the fetch size says. */
+    static final int MAX_FETCH = 500;
+    private static final long CANCEL_PAUSE_MILLIS = 300;
+    private static final Pattern STALE_MARKER = Pattern.compile("ORASSH_(BEGIN|END|CANCEL)_\\d+");
     private static final String EOF = new String("\u0000eof");
     private static final Pattern ORA = Pattern.compile("\\b(ORA|SP2|TNS)-(\\d{4,5}):.*");
+    private static final Pattern ERROR_LINE = Pattern.compile("(ORA|SP2)-(\\d{4,5}): ?(.*)");
     private static final Pattern ENV_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
     private static final Pattern DATABASE = Pattern.compile("[A-Za-z0-9_.$#-]+");
 
     private final Session ssh;
     private final ChannelExec channel;
     private final OutputStream toSqlplus;
-    private final BlockingQueue<String> lines = new LinkedBlockingQueue<>();
+    private final Object pipe = new Object();
+    private final ArrayDeque<String> queue = new ArrayDeque<>();
+    private int window = 64;
+    private final Semaphore gate = new Semaphore(1, true);
+    private final AtomicLong ids = new AtomicLong();
     private volatile boolean closed;
     private volatile boolean eof;
 
@@ -226,12 +238,32 @@ final class SqlplusSession implements AutoCloseable {
         send("prompt " + END_MARKER);
         List<String> out = readUntil(END_MARKER, deadline);
         if (out.contains(READY_MARKER) && out.contains(END_MARKER)) {
+            configureOutput(deadline);
             return;
         }
         if (!out.contains(END_MARKER)) {
             throw failedStart(url, out);
         }
         throw loginFailure(url, out);
+    }
+
+    /** Output the driver can read: CSV with quoted text, fixed date formats, no page breaks but a header. */
+    private void configureOutput(long deadline) throws SQLException {
+        send("set markup csv on delimiter , quote on");
+        send("set heading on feedback off pagesize " + PAGE_SIZE + " newpage none numwidth 40 long 1000000 "
+                + "sqlblanklines on echo off verify off autocommit on");
+        send("alter session set nls_date_format='YYYY-MM-DD HH24:MI:SS' nls_timestamp_format='YYYY-MM-DD HH24:MI:SS.FF9'"
+                + " nls_timestamp_tz_format='YYYY-MM-DD HH24:MI:SS.FF9 TZH:TZM' nls_numeric_characters='.,';");
+        send("prompt " + END_MARKER);
+        List<String> out = readUntil(END_MARKER, deadline);
+        if (!out.contains(END_MARKER)) {
+            throw new SQLException("The connection was lost while setting up sqlplus", SQLSTATE_LOST);
+        }
+        for (String l : out) {
+            if (ORA.matcher(l).find()) {
+                throw new SQLException("Could not set up the session: " + l, SQLSTATE_REJECTED);
+            }
+        }
     }
 
     private SQLException failedStart(ConnectionUrl url, List<String> out) {
@@ -311,13 +343,15 @@ final class SqlplusSession implements AutoCloseable {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     // The terminal turns \n into \r\n; readLine() already ate that, strip stray \r.
-                    lines.add(line.replace("\r", ""));
+                    put(line.replace("\r", ""));
                 }
-            } catch (IOException ignored) {
+            } catch (IOException | InterruptedException ignored) {
                 // the channel was closed
             } finally {
-                eof = true;
-                lines.add(EOF);
+                synchronized (pipe) {
+                    eof = true;
+                    pipe.notifyAll();
+                }
             }
         }, "orassh-sqlplus-reader");
         t.setDaemon(true);
@@ -325,11 +359,74 @@ final class SqlplusSession implements AutoCloseable {
     }
 
     private void send(String line) throws SQLException {
+        sendRaw(line + "\n");
+    }
+
+    private void sendRaw(String text) throws SQLException {
         try {
-            toSqlplus.write((line + "\n").getBytes(StandardCharsets.UTF_8));
-            toSqlplus.flush();
+            synchronized (toSqlplus) {
+                toSqlplus.write(text.getBytes(StandardCharsets.UTF_8));
+                toSqlplus.flush();
+            }
         } catch (IOException e) {
             throw new SQLException("The connection to sqlplus was lost: " + e.getMessage(), SQLSTATE_LOST, e);
+        }
+    }
+
+    /** Called by the reader thread: waits while a whole window of lines is waiting to be read. */
+    private void put(String line) throws InterruptedException {
+        synchronized (pipe) {
+            while (queue.size() >= window && !closed) {
+                pipe.wait();
+            }
+            queue.add(line);
+            pipe.notifyAll();
+        }
+    }
+
+    /**
+     * The next line from sqlplus; {@code null} when the deadline passes (a negative deadline waits
+     * for ever) and {@link #EOF} when the connection has ended and everything has been read.
+     */
+    private String poll(long deadlineNanos) throws SQLException {
+        synchronized (pipe) {
+            while (queue.isEmpty()) {
+                if (eof || closed) {
+                    return EOF;
+                }
+                try {
+                    if (deadlineNanos < 0) {
+                        pipe.wait();
+                    } else {
+                        long left = deadlineNanos - System.nanoTime();
+                        if (left <= 0) {
+                            return null;
+                        }
+                        TimeUnit.NANOSECONDS.timedWait(pipe, left);
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new SQLException("Interrupted while waiting for sqlplus", SQLSTATE_LOST, e);
+                }
+            }
+            String line = queue.poll();
+            pipe.notifyAll();
+            return line;
+        }
+    }
+
+    /** How many lines the driver lets sqlplus get ahead of the reader. */
+    private void setWindow(int lines) {
+        synchronized (pipe) {
+            window = Math.max(1, lines);
+            pipe.notifyAll();
+        }
+    }
+
+    private void dropPending() {
+        synchronized (pipe) {
+            queue.clear();
+            pipe.notifyAll();
         }
     }
 
@@ -337,20 +434,12 @@ final class SqlplusSession implements AutoCloseable {
     private List<String> readUntil(String marker, long deadlineNanos) throws SQLException {
         List<String> out = new ArrayList<>();
         while (true) {
-            long left = deadlineNanos - System.nanoTime();
-            String line;
-            try {
-                line = left <= 0 ? null : lines.poll(left, TimeUnit.NANOSECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new SQLException("Interrupted while waiting for sqlplus", SQLSTATE_LOST, e);
-            }
+            String line = poll(deadlineNanos);
             if (line == null) {
                 timedOut = true;
                 return out;
             }
             if (line == EOF) {
-                lines.add(EOF);
                 return out;
             }
             if (!line.isEmpty()) {
@@ -370,6 +459,304 @@ final class SqlplusSession implements AutoCloseable {
         }
     }
 
+    // ---- statements --------------------------------------------------------------------------
+
+    /** Rows per fetch: the fetch size, at most {@link #MAX_FETCH}, and {@link #MAX_FETCH} when none is set. */
+    static int rowsPerFetch(int fetchSize) {
+        return fetchSize <= 0 ? MAX_FETCH : Math.min(fetchSize, MAX_FETCH);
+    }
+
+    /**
+     * Starts a statement. Only one runs at a time: this waits (up to {@code waitMillis}, 0 for ever)
+     * until the previous one is read to the end or closed.
+     */
+    Execution begin(SqlText text, int fetchRows, long waitMillis) throws SQLException {
+        try {
+            if (waitMillis > 0) {
+                if (!gate.tryAcquire(waitMillis, TimeUnit.MILLISECONDS)) {
+                    throw new java.sql.SQLTimeoutException(
+                            "Timed out waiting for the previous statement on this connection", "HYT00");
+                }
+            } else {
+                gate.acquire();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new SQLException("Interrupted while waiting for the connection", SQLSTATE_LOST, e);
+        }
+        try {
+            if (!isAlive()) {
+                throw new SQLException("The connection to sqlplus is closed or lost", closed ? "08003" : SQLSTATE_LOST);
+            }
+            dropPending();
+            setWindow(rowsPerFetch(fetchRows) + 2);
+            Execution e = new Execution(ids.incrementAndGet());
+            e.start(text, fetchRows);
+            return e;
+        } catch (SQLException | RuntimeException e) {
+            gate.release();
+            throw e;
+        }
+    }
+
+    /** Runs a command of the driver's own (like {@code commit}) and waits for it. Errors are thrown. */
+    void command(String command) throws SQLException {
+        Execution e = begin(null, 1, 0);
+        try {
+            e.run(command);
+        } finally {
+            e.close();
+        }
+    }
+
+    /** One statement running in the session, from the moment it is sent until its output is read away. */
+    final class Execution implements AutoCloseable {
+        private final long id;
+        private final String begin;
+        private final String end;
+        private final String cancelMarker;
+        private boolean cancelSent;
+        private boolean finished;
+        private boolean started;
+        private volatile boolean timedOut;
+        private boolean released;
+
+        private Execution(long id) {
+            this.id = id;
+            this.begin = "ORASSH_BEGIN_" + id;
+            this.end = "ORASSH_END_" + id;
+            this.cancelMarker = "ORASSH_CANCEL_" + id;
+        }
+
+        private void start(SqlText text, int fetchRows) throws SQLException {
+            if (text != null) {
+                int rows = rowsPerFetch(fetchRows);
+                StringBuilder b = new StringBuilder();
+                b.append("set arraysize ").append(rows).append('\n');
+                if (text.kind == SqlText.Kind.UPDATE) {
+                    b.append("set feedback on\n");
+                }
+                b.append("prompt ").append(begin).append('\n');
+                b.append(text.sql).append("\n/\n");
+                if (text.kind == SqlText.Kind.UPDATE) {
+                    b.append("set feedback off\n");
+                }
+                b.append("prompt ").append(end).append('\n');
+                sendRaw(b.toString());
+                started = true;
+            }
+        }
+
+        /** Sends one sqlplus command and reads its output to the end, throwing the first error. */
+        private void run(String command) throws SQLException {
+            sendRaw("prompt " + begin + "\n" + command + "\nprompt " + end + "\n");
+            started = true;
+            String line = awaitBegin();
+            List<String> out = new ArrayList<>();
+            while (line != null) {
+                out.add(line);
+                line = next();
+            }
+            throwError(out);
+        }
+
+        /** Reads up to the start marker of this statement; the first line after it, or null at the end. */
+        String awaitBegin() throws SQLException {
+            while (true) {
+                String line = take();
+                if (line == null) {
+                    return null;
+                }
+                if (line.trim().equals(begin)) {
+                    return next();
+                }
+            }
+        }
+
+        /** The next line of output; {@code null} when the statement has ended. */
+        String next() throws SQLException {
+            while (true) {
+                String line = take();
+                if (line == null) {
+                    return null;
+                }
+                String t = line.trim();
+                if (STALE_MARKER.matcher(t).matches() && !t.equals(end) && !t.equals(cancelMarker)) {
+                    continue;
+                }
+                if (t.equals(end)) {
+                    boolean wait;
+                    synchronized (this) {
+                        wait = cancelSent;
+                        if (!wait) {
+                            finished = true;
+                        }
+                    }
+                    if (!wait) {
+                        release();
+                        return null;
+                    }
+                    continue; // the cancel marker follows
+                }
+                if (t.equals(cancelMarker)) {
+                    synchronized (this) {
+                        finished = true;
+                    }
+                    release();
+                    return null;
+                }
+                return line;
+            }
+        }
+
+        private String take() throws SQLException {
+            synchronized (this) {
+                if (finished) {
+                    return null;
+                }
+            }
+            String line = poll(-1);
+            if (line == EOF) {
+                synchronized (this) {
+                    finished = true;
+                }
+                release();
+                throw new SQLException(closed ? "The connection is closed" : "The connection to sqlplus was lost",
+                        closed ? "08003" : SQLSTATE_LOST);
+            }
+            return line;
+        }
+
+        boolean isFinished() {
+            synchronized (this) {
+                return finished;
+            }
+        }
+
+        void setTimedOut() { timedOut = true; }
+
+        boolean isTimedOut() { return timedOut; }
+
+        /**
+         * Interrupts the statement with Ctrl-C and asks for a marker of its own, because the
+         * terminal throws away input that is waiting when Ctrl-C comes. Safe to call from any thread
+         * and when the statement is already done.
+         */
+        void cancel() {
+            synchronized (this) {
+                if (finished || cancelSent || !started) {
+                    return;
+                }
+                cancelSent = true;
+            }
+            try {
+                sendRaw("\u0003");
+                // The terminal drops what arrives in the same breath as Ctrl-C, and sqlplus then
+                // throws away the first line it reads: wait a moment, send an empty line to lose, then the marker.
+                sleep(CANCEL_PAUSE_MILLIS);
+                sendRaw("\n");
+                sendRaw("prompt " + cancelMarker + "\n");
+            } catch (SQLException ignored) {
+                // the connection is gone; reading will report it
+            }
+        }
+
+        /** Throws the first ORA-/SP2- error found among the lines, with its code. */
+        void throwError(List<String> lines) throws SQLException {
+            for (String l : lines) {
+                SQLException e = errorOf(l, timedOut);
+                if (e != null) {
+                    throw e;
+                }
+            }
+        }
+
+        /** Reads away what is left of the output; cancels first when the statement is not done. */
+        void drain() throws SQLException {
+            // What has already arrived may hold the end marker: then there is nothing to interrupt.
+            String waiting;
+            while (!isFinished() && (waiting = poll(System.nanoTime())) != null && waiting != EOF) {
+                if (waiting.trim().equals(end)) {
+                    synchronized (this) {
+                        finished = !cancelSent;
+                    }
+                    if (isFinished()) {
+                        release();
+                    }
+                }
+            }
+            if (isFinished()) {
+                return;
+            }
+            cancel();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+            while (!isFinished()) {
+                String line = poll(deadline);
+                if (line == null) {
+                    // sqlplus does not answer: the session cannot be trusted any more
+                    SqlplusSession.this.close();
+                    synchronized (this) {
+                        finished = true;
+                    }
+                    release();
+                    throw new SQLException("sqlplus did not stop the statement; the connection was closed", SQLSTATE_LOST);
+                }
+                if (line == EOF) {
+                    synchronized (this) {
+                        finished = true;
+                    }
+                    release();
+                    return;
+                }
+                String t = line.trim();
+                if (t.equals(cancelMarker)) {
+                    synchronized (this) {
+                        finished = true;
+                    }
+                    release();
+                }
+            }
+        }
+
+        private void release() {
+            synchronized (this) {
+                if (released) {
+                    return;
+                }
+                released = true;
+            }
+            gate.release();
+        }
+
+        /** Ends the statement: cancels it if it is half read, and lets the next statement start. */
+        @Override
+        public void close() {
+            try {
+                drain();
+            } catch (SQLException ignored) {
+                // the session was closed by drain
+            } finally {
+                release();
+            }
+        }
+    }
+
+    /** The exception for an {@code ORA-} or {@code SP2-} line, or {@code null} if the line is not one. */
+    static SQLException errorOf(String line, boolean timedOut) {
+        Matcher m = ERROR_LINE.matcher(line.trim());
+        if (!m.matches()) {
+            return null;
+        }
+        int code = Integer.parseInt(m.group(2));
+        String text = m.group(1) + "-" + m.group(2) + ": " + m.group(3);
+        if (code == 1013) {
+            return timedOut
+                    ? new java.sql.SQLTimeoutException(text, "HYT00", code)
+                    : new SQLException(text, "72000", code);
+        }
+        return new SQLException(text, "ORA".equals(m.group(1)) ? "42000" : "HY000", code);
+    }
+
     // ---- state -------------------------------------------------------------------------------
 
     /** True while the SSH session and the sqlplus channel are up. */
@@ -377,19 +764,33 @@ final class SqlplusSession implements AutoCloseable {
         return !closed && !eof && ssh.isConnected() && channel.isConnected() && !channel.isClosed();
     }
 
-    /** Runs a trivial query; false when sqlplus does not answer in time. */
+    /**
+     * Runs a trivial query; false when sqlplus does not answer in time. While another statement
+     * holds the session the session is judged by its connection alone.
+     */
     boolean ping(int timeoutMillis) {
         if (!isAlive()) {
             return false;
         }
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
         try {
-            lines.clear();
+            if (!gate.tryAcquire(timeoutMillis, TimeUnit.MILLISECONDS)) {
+                return isAlive();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        try {
+            dropPending();
             send("select 'ORASSH_' || 'PING' from dual;");
             send("prompt " + END_MARKER);
-            List<String> out = readUntil(END_MARKER, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis));
-            return out.contains("ORASSH_PING") && out.contains(END_MARKER);
+            List<String> out = readUntil(END_MARKER, deadline);
+            return out.contains("\"ORASSH_PING\"") && out.contains(END_MARKER);
         } catch (SQLException e) {
             return false;
+        } finally {
+            gate.release();
         }
     }
 
@@ -403,6 +804,9 @@ final class SqlplusSession implements AutoCloseable {
             return;
         }
         closed = true;
+        synchronized (pipe) {
+            pipe.notifyAll();
+        }
         try {
             if (channel.isConnected() && !eof) {
                 send("exit");
