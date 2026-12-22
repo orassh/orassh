@@ -58,6 +58,7 @@ both places, the `Properties` value wins. Unknown properties are rejected
 | `ssh.password` | SSH password | none |
 | `ssh.keyFile` | Path to the private key | `~/.ssh/id_ed25519`, then `~/.ssh/id_rsa`, if present |
 | `ssh.keyPassphrase` | Passphrase of the key | none |
+| `ssh.strictHostKey` | `yes`: the host must be in `~/.ssh/known_hosts`; `no`: accept any host key | `yes` |
 | `dbType` | `service`, `sid` or `tns` | `service` |
 | `sqlplus.path` | Path to `sqlplus` on the host | `sqlplus` (from `PATH`) |
 | `env.<NAME>` | Environment variable set before `sqlplus` starts, for example `env.ORACLE_HOME`, `env.TNS_ADMIN`, `env.NLS_LANG` | none |
@@ -66,6 +67,30 @@ A malformed URL makes `connect` throw an `SQLException` with SQLState
 `08001`. `Driver.acceptsURL` is true for every URL that starts with
 `jdbc:orassh:` (case-sensitive), so a broken URL gets a real error
 message instead of "no suitable driver".
+
+## Connecting
+
+`DriverManager.getConnection` opens the SSH session, starts `sqlplus` in
+a terminal (PTY) on the host with echo off, and logs in to the database.
+The database password is sent over the encrypted SSH channel and never
+appears on a command line. `close()` ends `sqlplus` and the SSH session;
+`isValid(timeout)` runs a trivial query and is `false` once the
+connection is lost. Statements and metadata are not implemented yet.
+
+Failures are `SQLException`s:
+
+| Case | SQLState | Message starts with |
+|---|---|---|
+| Host cannot be reached (DNS, refused, timeout) | `08001` | `Cannot reach host:port over SSH` |
+| Unknown SSH host key | `08001` | `SSH host key for host:port is not trusted` |
+| Wrong SSH key or password | `28000` | `SSH login to host:port as user was rejected` |
+| `sqlplus` not found on the host | `08001` | `sqlplus was not found on host` |
+| Wrong database user or password, locked account | `28000` | `Database login as user failed: ORA-...` |
+| Database or listener down, unknown service | `08001` | `Database is not available: ORA-...` |
+| Other login error from the database | `08004` | `Database login as user failed: ORA-...` |
+| Connection lost | `08006` | `The connection to ... was lost` |
+
+The Oracle error number is available with `getErrorCode()`.
 
 ## Building and testing
 

@@ -26,7 +26,7 @@ public final class ConnectionUrl {
 
     private static final Set<String> KNOWN = Set.of(
             "user", "password", "ssh.user", "ssh.password", "ssh.keyFile",
-            "ssh.keyPassphrase", "dbType", "sqlplus.path");
+            "ssh.keyPassphrase", "ssh.strictHostKey", "dbType", "sqlplus.path");
 
     private final String host;
     private final int port;
@@ -59,6 +59,8 @@ public final class ConnectionUrl {
     public String sshPassword() { return properties.get("ssh.password"); }
     public String sshKeyFile() { return properties.get("ssh.keyFile"); }
     public String sshKeyPassphrase() { return properties.get("ssh.keyPassphrase"); }
+    /** {@code ssh.strictHostKey}: {@code yes} (default) or {@code no}. */
+    public String sshStrictHostKey() { return properties.getOrDefault("ssh.strictHostKey", "yes"); }
     /** Path to sqlplus on the host; {@code sqlplus} (from PATH) by default. */
     public String sqlplusPath() { return properties.getOrDefault("sqlplus.path", "sqlplus"); }
     /** Environment variables from {@code env.<NAME>} properties. */
@@ -194,6 +196,11 @@ public final class ConnectionUrl {
                 default:
                     throw invalid("dbType must be service, sid or tns, was \"" + dbTypeText + "\"");
             }
+        }
+
+        String strict = properties.get("ssh.strictHostKey");
+        if (strict != null && !strict.equals("yes") && !strict.equals("no")) {
+            throw invalid("ssh.strictHostKey must be yes or no, was \"" + strict + "\"");
         }
 
         String sshUser = urlUser != null ? urlUser : properties.get("ssh.user");

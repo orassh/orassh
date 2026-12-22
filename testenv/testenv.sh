@@ -2,7 +2,7 @@
 # Test environment: Oracle Free with sshd in one container.
 # Used by CI and for local runs alike.
 #
-#   testenv/testenv.sh start        build the image, start the container, wait until the database answers
+#   testenv/testenv.sh start        build the image, start the container, wait until the database answers, FREEPDB1 is open and the listener serves it
 #   testenv/testenv.sh authorize    add the public key on stdin to oracle's authorized_keys
 #   testenv/testenv.sh host         print the host sshd is reachable on
 #   testenv/testenv.sh port         print the host port mapped to sshd
@@ -30,7 +30,7 @@ case "${1:-}" in
       -e ORACLE_PASSWORD="$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')x1" \
       "$IMAGE" >/dev/null
     deadline=$((SECONDS + TIMEOUT))
-    until docker exec -u oracle "$NAME" bash -lc "echo 'select 1 from dual;' | sqlplus -s -L / as sysdba | grep -Eq '^[[:space:]]*1\$'" >/dev/null 2>&1; do
+    until docker exec -u oracle "$NAME" bash -lc "printf 'select open_mode from v\$pdbs;\n' | sqlplus -s -L / as sysdba | grep -q 'READ WRITE' && lsnrctl status | grep -qi 'service \"freepdb1\"'" >/dev/null 2>&1; do
       if ! docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null | grep -q true; then
         echo "container stopped" >&2; docker logs "$NAME" >&2 || true; exit 1
       fi

@@ -8,7 +8,7 @@ import java.sql.SQLFeatureNotSupportedException;
 import java.util.Properties;
 import java.util.logging.Logger;
 
-/** The orassh JDBC driver. It parses URLs; connecting is not implemented yet. */
+/** The orassh JDBC driver. It logs in over SSH and sqlplus. */
 public class Driver implements java.sql.Driver {
 
     static {
@@ -24,8 +24,10 @@ public class Driver implements java.sql.Driver {
         if (!acceptsURL(url)) {
             return null; // JDBC: null means "this URL is not for this driver"
         }
-        ConnectionUrl.parse(url, info);
-        throw new SQLException("orassh: connecting is not implemented yet", ConnectionUrl.SQLSTATE);
+        ConnectionUrl parsed = ConnectionUrl.parse(url, info);
+        int seconds = DriverManager.getLoginTimeout();
+        int timeoutMillis = seconds > 0 ? seconds * 1000 : 30_000;
+        return new OrasshConnection(SqlplusSession.open(parsed, timeoutMillis));
     }
 
     @Override
