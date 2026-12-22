@@ -38,10 +38,11 @@ class LoginUrlE2E {
         Files.write(keyFile, env.privateKey);
         keyFile.toFile().setReadable(false, false);
         keyFile.toFile().setReadable(true, true);
-        String out = env.sysdba("alter session set container=" + SERVICE + ";\n"
+        // A common user's password can only be changed from the root container, for all containers.
+        String out = env.sysdba("alter user sys identified by \"" + SYS_PASSWORD + "\" container=all;\n"
+                + "alter session set container=" + SERVICE + ";\n"
                 + "create user " + DB_USER + " identified by \"" + DB_PASSWORD + "\";\n"
-                + "grant create session to " + DB_USER + ";\n"
-                + "alter user sys identified by \"" + SYS_PASSWORD + "\";\n");
+                + "grant create session to " + DB_USER + ";\n");
         assertFalse(out.contains("ORA-"), "could not prepare the test users: " + out);
     }
 
