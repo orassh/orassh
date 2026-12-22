@@ -108,7 +108,7 @@ final class OrasshStatement extends UnsupportedStatement {
         try {
             String first = exec.awaitBegin();
             if (text.kind == SqlText.Kind.QUERY) {
-                if (first == null || !first.startsWith("\"")) {
+                if (first != null && !first.startsWith("\"")) {
                     List<String> out = new ArrayList<>();
                     for (String l = first; l != null; l = exec.next()) {
                         out.add(l);

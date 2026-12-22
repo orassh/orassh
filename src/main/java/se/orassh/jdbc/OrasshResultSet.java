@@ -45,7 +45,8 @@ final class OrasshResultSet extends UnsupportedResultSet {
         this.exec = exec;
         this.statement = statement;
         this.headerText = headerLine;
-        this.header = CsvRow.parse(headerLine);
+        // sqlplus prints no header at all when a query gives no rows: the result is then empty
+        this.header = headerLine == null ? CsvRow.parse("") : CsvRow.parse(headerLine);
         this.names = new String[header.size()];
         for (int i = 0; i < names.length; i++) {
             names[i] = header.get(i) == null ? "" : header.get(i);
@@ -55,6 +56,11 @@ final class OrasshResultSet extends UnsupportedResultSet {
         this.onDone = onDone;
         this.types = new int[names.length];
         java.util.Arrays.fill(types, Types.VARCHAR);
+        if (headerLine == null) {
+            exhausted = true;
+            finish();
+            return;
+        }
         try {
             pending = read();
         } catch (SQLException | RuntimeException e) {
