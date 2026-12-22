@@ -59,7 +59,10 @@ final class SqlplusSession implements AutoCloseable {
         if (user == null || user.isEmpty()) {
             throw new SQLException("Database user is missing (use the user property)", SQLSTATE_AUTH);
         }
-        if (password == null || password.isEmpty()) {
+        if (url.sudo() != null) {
+            throw new SQLException("The sudo property is not supported for login yet", SQLSTATE_UNREACHABLE);
+        }
+        if (!url.osAuthentication() && (password == null || password.isEmpty())) {
             throw new SQLException("Database password is missing (use the password property)", SQLSTATE_AUTH);
         }
         String connectString = connectString(url, user, password);
@@ -171,29 +174,22 @@ final class SqlplusSession implements AutoCloseable {
     // ---- command and login -------------------------------------------------------------------
 
     static String connectString(ConnectionUrl url, String user, String password) throws SQLException {
+        if (url.osAuthentication()) {
+            return "/ as sysdba";
+        }
         if (!user.matches("[^\\s\"/@]+")) {
             throw new SQLException("Database user must not contain spaces, quotes, / or @", SQLSTATE_AUTH);
         }
         if (password.matches(".*[\"\\r\\n\\u0000].*")) {
             throw new SQLException("Database password must not contain double quotes or line breaks", SQLSTATE_AUTH);
         }
-        String db = url.database();
+        String db = url.service();
         if (!DATABASE.matcher(db).matches()) {
             throw new SQLException("Database name has characters that sqlplus cannot take: " + db,
                     SQLSTATE_UNREACHABLE);
         }
-        String target;
-        switch (url.dbType()) {
-            case SID:
-                target = "(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=localhost)(PORT=1521))(CONNECT_DATA=(SID=" + db + ")))";
-                break;
-            case TNS:
-                target = db;
-                break;
-            default:
-                target = "//localhost/" + db;
-        }
-        return user + "/\"" + password + "\"@" + target;
+        String target = url.dbType() == ConnectionUrl.DbType.TNS ? db : "//localhost/" + db;
+        return user + "/\"" + password + "\"@" + target + (url.sysdba() ? " as sysdba" : "");
     }
 
     static String remoteCommand(ConnectionUrl url) throws SQLException {
@@ -203,6 +199,11 @@ final class SqlplusSession implements AutoCloseable {
                 throw new SQLException("Bad environment variable name: env." + e.getKey(), SQLSTATE_UNREACHABLE);
             }
             c.append("export ").append(e.getKey()).append('=').append(quote(e.getValue())).append("; ");
+        }
+        if (url.sid() != null) {
+            if (!url.env().containsKey("ORACLE_SID")) {
+                c.append("export ORACLE_SID=").append(quote(url.sid())).append("; ");
+            }
         }
         c.append("echo ").append(TTY_MARKER).append("; exec ").append(quote(url.sqlplusPath()))
                 .append(" -L -S /nolog");

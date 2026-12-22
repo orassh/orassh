@@ -22,27 +22,76 @@ sets. To the client it looks like an ordinary JDBC connection (see
 
 ## Connection URL
 
-    jdbc:orassh://[sshuser@]host[:port]/database[?property=value&property=value]
+    jdbc:orassh://[sshuser@]host[:port][|SID][/servicename][?property=value&property=value]
 
 `sqlplus` runs on the SSH host, so the URL names the SSH host, not the
-database listener.
+database listener. The listener is always reached as `localhost:1521`
+from the host; there is no setting for another address.
 
 - `host` is required. `port` is the SSH port (default 22). Write IPv6
   addresses in brackets: `[::1]`.
 - `sshuser` is the SSH login. If it is left out, the `ssh.user` property
   is used; if both are missing the URL is rejected.
-- `database` is what is passed to `sqlplus` after the `@`. What it means
-  is set by `dbType`: `service` (default, a service name), `sid`, or `tns`
-  (an alias in `tnsnames.ora` on the host).
+- `|SID` is optional. With it the driver runs `oraenv` for that SID before
+  `sqlplus`. Without it, `sqlplus` must be found anyway (in `PATH` or
+  through `sqlplus.path`).
+- `/servicename` is what `CONNECT` goes to (`//localhost/servicename`).
+  With `dbType=tns` it is an alias in `tnsnames.ora` instead.
 - Values after `=` are URL-encoded (`%40` for `@`).
 - Do not put a password in the URL, because URLs end up in logs and
   history. `user:password@` is rejected; use the properties below.
 
+Three forms are allowed:
+
+| Form | Meaning |
+|---|---|
+| `host/servicename` | `CONNECT` to `//localhost/servicename`, without `oraenv` |
+| `host\|SID/servicename` | `. oraenv` for the SID, then `CONNECT` to `//localhost/servicename` |
+| `host\|SID` | Only for the user `/ as sysdba`: local login without a listener |
+
+With a SID and an ordinary user the service name is required, otherwise
+you would end up in the CDB root. `dbType=sid` no longer exists.
+
 Examples:
 
     jdbc:orassh://oracle@db1.example.com/ORCLPDB1
-    jdbc:orassh://oracle@db1.example.com:2222/ORCL?dbType=sid
+    jdbc:orassh://oracle@db1.example.com:2222|ORCL/ORCLPDB1?env.NLS_LANG=AMERICAN_AMERICA.AL32UTF8
+    jdbc:orassh://oracle@db1.example.com|ORCL            (user: / as sysdba)
     jdbc:orassh://oracle@db1.example.com/PROD?dbType=tns&ssh.keyFile=/home/me/.ssh/id_ed25519
+
+### Database user and password
+
+| User | Password | Run in `sqlplus` |
+|---|---|---|
+| `scott` | `tiger` | `CONNECT scott/"tiger"@//localhost/svc` |
+| `sys as sysdba` | `tiger` | `CONNECT sys/"tiger"@//localhost/svc AS SYSDBA` |
+| `/ as sysdba` | empty | `CONNECT / AS SYSDBA` |
+
+- `as sysdba` is recognised at the end of the user name, in any case.
+- `/ as sysdba` needs the form `host|SID`, and the user on the server (or
+  the `sudo` user) must be in the `dba` group.
+- The password is quoted with `"`, so a password containing `"` is
+  rejected.
+
+### sudo
+
+`sudo=oracle` runs `oraenv` and `sqlplus` as that user. The passwords are
+then stacked in the password field, `databasepassword|sudopassword`:
+
+| Case | Password field |
+|---|---|
+| Without `sudo` | `tiger` |
+| With `sudo` | `tiger\|sshpassword` |
+| `/ as sysdba` with `sudo` | `\|sshpassword` |
+
+The field is split only when `sudo` is set, and at the last `|`. The
+database password may therefore contain `|`, but the sudo password may not.
+
+### Environment
+
+With a SID the driver runs `export ORACLE_SID=SID ORAENV_ASK=NO; . oraenv`
+before `sqlplus`. `env.*` properties are set after that, so they win over
+`oraenv`.
 
 ### Properties
 
@@ -53,18 +102,20 @@ both places, the `Properties` value wins. Unknown properties are rejected
 
 | Name | Meaning | Default |
 |---|---|---|
-| `user`, `password` | Database user and password (standard JDBC) | required |
+| `user`, `password` | Database user and password, see above | required (`password` is empty for `/ as sysdba`) |
 | `ssh.user` | SSH user, if not in the URL | none |
 | `ssh.password` | SSH password | none |
 | `ssh.keyFile` | Path to the private key | `~/.ssh/id_ed25519`, then `~/.ssh/id_rsa`, if present |
 | `ssh.keyPassphrase` | Passphrase of the key | none |
 | `ssh.strictHostKey` | `yes`: the host must be in `~/.ssh/known_hosts`; `no`: accept any host key | `yes` |
-| `dbType` | `service`, `sid` or `tns` | `service` |
+| `dbType` | `service` or `tns` | `service` |
+| `sudo` | User that `oraenv` and `sqlplus` run as | none |
 | `sqlplus.path` | Path to `sqlplus` on the host | `sqlplus` (from `PATH`) |
-| `env.<NAME>` | Environment variable set before `sqlplus` starts, for example `env.ORACLE_HOME`, `env.TNS_ADMIN`, `env.NLS_LANG` | none |
+| `env.<NAME>` | Environment variable, for example `env.ORACLE_HOME`, `env.TNS_ADMIN`, `env.NLS_LANG` | none |
 
-A malformed URL makes `connect` throw an `SQLException` with SQLState
-`08001`. `Driver.acceptsURL` is true for every URL that starts with
+A malformed URL or property set makes `connect` throw an `SQLException`
+with SQLState `08001`, before any SSH connection is opened.
+`Driver.acceptsURL` is true for every URL that starts with
 `jdbc:orassh:` (case-sensitive), so a broken URL gets a real error
 message instead of "no suitable driver".
 
