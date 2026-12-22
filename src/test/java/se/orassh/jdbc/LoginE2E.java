@@ -167,12 +167,20 @@ class LoginE2E {
     }
 
     @Test
-    void unknownHostKeyIsRefusedByDefault() {
-        Properties p = props();
-        p.remove("ssh.strictHostKey");
-        SQLException e = failure(url(env.sshPort, SERVICE), p);
-        assertEquals("08001", e.getSQLState());
-        assertTrue(e.getMessage().contains("host key"), e.getMessage());
+    void unknownHostKeyIsRefusedByDefault(@TempDir Path emptyHome) {
+        // Earlier tests connect with strictHostKey=no, which may record the key in the real
+        // ~/.ssh/known_hosts; use an empty home so the host key is guaranteed to be unknown.
+        String oldHome = System.getProperty("user.home");
+        System.setProperty("user.home", emptyHome.toString());
+        try {
+            Properties p = props();
+            p.remove("ssh.strictHostKey");
+            SQLException e = failure(url(env.sshPort, SERVICE), p);
+            assertEquals("08001", e.getSQLState());
+            assertTrue(e.getMessage().contains("host key"), e.getMessage());
+        } finally {
+            System.setProperty("user.home", oldHome);
+        }
     }
 
     @Test
