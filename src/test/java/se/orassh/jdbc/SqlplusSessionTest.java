@@ -16,6 +16,8 @@ class SqlplusSessionTest {
 
     private static ConnectionUrl url(String url, String... props) throws SQLException {
         Properties p = new Properties();
+        p.setProperty("user", "scott");
+        p.setProperty("password", "tiger");
         for (int i = 0; i < props.length; i += 2) {
             p.setProperty(props[i], props[i + 1]);
         }
@@ -28,8 +30,16 @@ class SqlplusSessionTest {
                 SqlplusSession.connectString(url("jdbc:orassh://o@h/PDB1"), "scott", "tiger"));
         assertEquals("scott/\"tiger\"@alias",
                 SqlplusSession.connectString(url("jdbc:orassh://o@h/alias?dbType=tns"), "scott", "tiger"));
-        assertTrue(SqlplusSession.connectString(url("jdbc:orassh://o@h/ORCL?dbType=sid"), "scott", "tiger")
-                .endsWith("@(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=localhost)(PORT=1521))(CONNECT_DATA=(SID=ORCL)))"));
+        assertEquals("sys/\"tiger\"@//localhost/PDB1 as sysdba",
+                SqlplusSession.connectString(url("jdbc:orassh://o@h|ORCL/PDB1", "user", "sys as sysdba"), "sys", "tiger"));
+        assertEquals("/ as sysdba",
+                SqlplusSession.connectString(url("jdbc:orassh://o@h|ORCL", "user", "/ as sysdba"), "/", ""));
+    }
+
+    @Test
+    void sidIsExportedAsOracleSid() throws Exception {
+        assertEquals("stty -echo; export ORACLE_SID='ORCL'; echo ORASSH_TTY; exec 'sqlplus' -L -S /nolog",
+                SqlplusSession.remoteCommand(url("jdbc:orassh://o@h|ORCL/PDB1")));
     }
 
     @Test
@@ -83,7 +93,7 @@ class SqlplusSessionTest {
     void missingDatabaseCredentialsFailBeforeAnyNetworkUse() throws Exception {
         SQLException e = assertThrows(SQLException.class, () ->
                 new Driver().connect("jdbc:orassh://o@127.0.0.1/X", new Properties()));
-        assertEquals("28000", e.getSQLState());
+        assertEquals("08001", e.getSQLState());
     }
 
     @Test

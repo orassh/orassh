@@ -11,9 +11,13 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * A parsed {@code jdbc:orassh://[sshUser@]host[:port]/database[?name=value&...]} URL.
+ * A parsed {@code jdbc:orassh://[sshUser@]host[:port][|SID][/servicename][?name=value&...]} URL.
  * Properties in the query and in {@link Properties} are equivalent; on a clash
  * {@link Properties} wins. Nothing is connected here.
+ *
+ * <p>The listener is always reached as {@code localhost:1521} from the SSH host. The allowed
+ * forms are {@code host/service}, {@code host|SID/service} and (only for the user
+ * {@code / as sysdba}) {@code host|SID}.
  */
 public final class ConnectionUrl {
 
@@ -21,28 +25,50 @@ public final class ConnectionUrl {
     public static final int DEFAULT_PORT = 22;
     public static final String SQLSTATE = "08001";
 
-    /** How the database part is interpreted by sqlplus. */
-    public enum DbType { SERVICE, SID, TNS }
+    private static final String FORMAT = "expected jdbc:orassh://[user@]host[:port][|SID][/servicename]";
+
+    private static final java.util.regex.Pattern AS_SYSDBA = java.util.regex.Pattern.compile(
+            "^\\s*(.*?)\\s+as\\s+sysdba\\s*$",
+            java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.DOTALL);
+
+    /** How the name after the slash is interpreted by sqlplus. */
+    public enum DbType { SERVICE, TNS }
 
     private static final Set<String> KNOWN = Set.of(
             "user", "password", "ssh.user", "ssh.password", "ssh.keyFile",
-            "ssh.keyPassphrase", "ssh.strictHostKey", "dbType", "sqlplus.path");
+            "ssh.keyPassphrase", "ssh.strictHostKey", "dbType", "sqlplus.path", "sudo");
 
     private final String host;
     private final int port;
     private final String sshUser;
-    private final String database;
+    private final String sid;
+    private final String service;
     private final DbType dbType;
+    private final String dbUser;
+    private final boolean sysdba;
+    private final boolean osAuth;
+    private final String dbPassword;
+    private final String sudo;
+    private final String sudoPassword;
     private final Map<String, String> properties;
     private final Map<String, String> env;
 
-    private ConnectionUrl(String host, int port, String sshUser, String database, DbType dbType,
+    private ConnectionUrl(String host, int port, String sshUser, String sid, String service, DbType dbType,
+                          String dbUser, boolean sysdba, boolean osAuth, String dbPassword,
+                          String sudo, String sudoPassword,
                           Map<String, String> properties, Map<String, String> env) {
         this.host = host;
         this.port = port;
         this.sshUser = sshUser;
-        this.database = database;
+        this.sid = sid;
+        this.service = service;
         this.dbType = dbType;
+        this.dbUser = dbUser;
+        this.sysdba = sysdba;
+        this.osAuth = osAuth;
+        this.dbPassword = dbPassword;
+        this.sudo = sudo;
+        this.sudoPassword = sudoPassword;
         this.properties = Collections.unmodifiableMap(properties);
         this.env = Collections.unmodifiableMap(env);
     }
@@ -50,12 +76,23 @@ public final class ConnectionUrl {
     public String host() { return host; }
     public int port() { return port; }
     public String sshUser() { return sshUser; }
-    public String database() { return database; }
+    /** The SID after {@code |}: {@code oraenv} runs for it first. Null if absent. */
+    public String sid() { return sid; }
+    /** The name after the slash (service name, or TNS alias with {@code dbType=tns}). Null if absent. */
+    public String service() { return service; }
     public DbType dbType() { return dbType; }
-    /** Database user ({@code user}), or null. */
-    public String user() { return properties.get("user"); }
-    /** Database password ({@code password}), or null. */
-    public String password() { return properties.get("password"); }
+    /** Database user without a trailing {@code as sysdba}; {@code /} for operating-system login. */
+    public String user() { return dbUser; }
+    /** True if the user ends in {@code as sysdba}. */
+    public boolean sysdba() { return sysdba; }
+    /** True for the user {@code / as sysdba}: local login without a listener. */
+    public boolean osAuthentication() { return osAuth; }
+    /** Database password; with {@code sudo} the part before the last {@code |}. Empty for {@code / as sysdba}. */
+    public String password() { return dbPassword; }
+    /** User that {@code oraenv} and {@code sqlplus} run as, or null. */
+    public String sudo() { return sudo; }
+    /** The sudo password (the part after the last {@code |} of the password), or null without sudo. */
+    public String sudoPassword() { return sudoPassword; }
     public String sshPassword() { return properties.get("ssh.password"); }
     public String sshKeyFile() { return properties.get("ssh.keyFile"); }
     public String sshKeyPassphrase() { return properties.get("ssh.keyPassphrase"); }
@@ -77,7 +114,7 @@ public final class ConnectionUrl {
         }
         String rest = url.substring(PREFIX.length());
         if (!rest.startsWith("//")) {
-            throw invalid("expected jdbc:orassh://[user@]host[:port]/database");
+            throw invalid(FORMAT);
         }
         rest = rest.substring(2);
 
@@ -102,6 +139,17 @@ public final class ConnectionUrl {
             authority = authority.substring(at + 1);
         }
 
+        String sid = null;
+        int bar = authority.indexOf('|');
+        if (bar >= 0) {
+            String sidText = authority.substring(bar + 1);
+            authority = authority.substring(0, bar);
+            if (sidText.isEmpty()) {
+                throw invalid("SID is empty");
+            }
+            sid = decode(sidText);
+        }
+
         String host;
         String portText = null;
         if (authority.startsWith("[")) {
@@ -114,7 +162,7 @@ public final class ConnectionUrl {
             if (after.startsWith(":")) {
                 portText = after.substring(1);
             } else if (!after.isEmpty()) {
-                throw invalid("expected jdbc:orassh://[user@]host[:port]/database");
+                throw invalid(FORMAT);
             }
         } else {
             int colon = authority.indexOf(':');
@@ -138,10 +186,7 @@ public final class ConnectionUrl {
         }
         String urlUser = userInfo == null || userInfo.isEmpty() ? null : decode(userInfo);
 
-        if (path.isEmpty()) {
-            throw invalid("database is missing");
-        }
-        String database = decode(path);
+        String service = path.isEmpty() ? null : decode(path);
 
         Map<String, String> merged = new LinkedHashMap<>();
         if (query != null && !query.isEmpty()) {
@@ -191,10 +236,11 @@ public final class ConnectionUrl {
         if (dbTypeText != null) {
             switch (dbTypeText) {
                 case "service": dbType = DbType.SERVICE; break;
-                case "sid": dbType = DbType.SID; break;
                 case "tns": dbType = DbType.TNS; break;
+                case "sid":
+                    throw invalid("dbType=sid is no longer supported, use host|SID/servicename");
                 default:
-                    throw invalid("dbType must be service, sid or tns, was \"" + dbTypeText + "\"");
+                    throw invalid("dbType must be service or tns, was \"" + dbTypeText + "\"");
             }
         }
 
@@ -208,7 +254,66 @@ public final class ConnectionUrl {
             throw invalid("SSH user is missing (use user@host or the ssh.user property)");
         }
 
-        return new ConnectionUrl(host, port, sshUser, database, dbType, properties, env);
+        String rawUser = properties.get("user");
+        if (rawUser == null || rawUser.trim().isEmpty()) {
+            throw new SQLException("Missing property: user", SQLSTATE);
+        }
+        String dbUser = rawUser.trim();
+        boolean sysdba = false;
+        java.util.regex.Matcher m = AS_SYSDBA.matcher(rawUser);
+        if (m.matches() && !m.group(1).trim().isEmpty()) {
+            dbUser = m.group(1).trim();
+            sysdba = true;
+        }
+        boolean osAuth = sysdba && dbUser.equals("/");
+
+        if (osAuth) {
+            if (sid == null) {
+                throw invalid("\"/ as sysdba\" requires host|SID");
+            }
+            if (service != null) {
+                throw invalid("\"/ as sysdba\" uses host|SID without a service name");
+            }
+            if (dbType == DbType.TNS) {
+                throw invalid("dbType=tns cannot be combined with \"/ as sysdba\"");
+            }
+        } else if (service == null) {
+            if (sid == null) {
+                throw invalid("database is missing (use host/servicename or host|SID/servicename)");
+            }
+            throw invalid("service name is required with a SID unless the user is \"/ as sysdba\""
+                    + " (use host|SID/servicename)");
+        }
+
+        String sudo = properties.get("sudo");
+        if (sudo != null && sudo.isEmpty()) {
+            sudo = null;
+        }
+        String password = properties.get("password");
+        String dbPassword = password;
+        String sudoPassword = null;
+        if (sudo != null) {
+            int last = password == null ? -1 : password.lastIndexOf('|');
+            if (last < 0) {
+                throw new SQLException(
+                        "With sudo the password must be \"databasepassword|sudopassword\"", SQLSTATE);
+            }
+            dbPassword = password.substring(0, last);
+            sudoPassword = password.substring(last + 1);
+        }
+        if (osAuth) {
+            dbPassword = "";
+        } else {
+            if (dbPassword == null) {
+                throw new SQLException("Missing property: password", SQLSTATE);
+            }
+            if (dbPassword.indexOf('"') >= 0) {
+                throw new SQLException("Password must not contain a double quote", SQLSTATE);
+            }
+        }
+
+        return new ConnectionUrl(host, port, sshUser, sid, service, dbType, dbUser, sysdba, osAuth,
+                dbPassword, sudo, sudoPassword, properties, env);
     }
 
     private static Map<String, String> asMap(Properties info) {
