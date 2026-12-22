@@ -8,7 +8,8 @@
 #   testenv/testenv.sh port         print the host port mapped to sshd
 #   testenv/testenv.sh stop         remove the container (safe to run when it is not running)
 #
-# NAME (container name) and IMAGE can be overridden through the environment.
+# ORASSH_TESTENV_NAME (container name), ORASSH_TESTENV_IMAGE and ORASSH_TESTENV_TIMEOUT (seconds to
+# wait for the database, default 600) can be overridden through the environment.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NAME="${ORASSH_TESTENV_NAME:-orassh-testenv}"
