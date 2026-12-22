@@ -266,7 +266,7 @@ class LoginE2E {
         Properties p = props();
         p.remove("password");
         SQLException e = failure(url(env.sshPort, SERVICE), p);
-        assertEquals("28000", e.getSQLState());
+        assertEquals("08001", e.getSQLState());
     }
 
     @Test
