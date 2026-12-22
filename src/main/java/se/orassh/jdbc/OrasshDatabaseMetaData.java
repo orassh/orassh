@@ -223,7 +223,7 @@ final class OrasshDatabaseMetaData implements DatabaseMetaData {
     @Override
     public ResultSet getColumns(String catalog, String schemaPattern, String tableNamePattern, String columnNamePattern) throws SQLException {
         String sql = "SELECT c.OWNER, c.TABLE_NAME, c.COLUMN_NAME, c.DATA_TYPE, c.DATA_LENGTH, c.CHAR_LENGTH, c.DATA_PRECISION,"
-                + " c.DATA_SCALE, c.NULLABLE, c.COLUMN_ID, m.COMMENTS, c.DATA_DEFAULT FROM ALL_TAB_COLS c"
+                + " c.DATA_SCALE, c.NULLABLE, c.COLUMN_ID, m.COMMENTS, c.DEFAULT_LENGTH FROM ALL_TAB_COLS c"
                 + " LEFT JOIN ALL_COL_COMMENTS m ON m.OWNER = c.OWNER AND m.TABLE_NAME = c.TABLE_NAME AND m.COLUMN_NAME = c.COLUMN_NAME"
                 + " WHERE c.HIDDEN_COLUMN = 'NO'"
                 + like("c.OWNER", schemaPattern) + like("c.TABLE_NAME", tableNamePattern) + like("c.COLUMN_NAME", columnNamePattern)
@@ -234,7 +234,7 @@ final class OrasshDatabaseMetaData implements DatabaseMetaData {
             ColumnInfo ci = ColumnInfo.fromCatalog(r[3], num(r[4]), num(r[5]), num(r[6]), num(r[7]), !"N".equals(r[8]), r[1], r[0]);
             boolean number = "NUMBER".equals(r[3]) || "FLOAT".equals(r[3]);
             Integer digits = number ? Integer.valueOf(ci.scale) : "DATE".equals(r[3]) ? Integer.valueOf(0) : null;
-            String def = r[11] == null || r[11].trim().isEmpty() ? null : r[11].trim();
+            String def = num(r[11]) == null || num(r[11]) == 0 ? null : defaultOf(r[0], r[1], r[2]);
             boolean nullable = !"N".equals(r[8]);
             rows.add(new Object[] {null, r[0], r[1], r[2], type, r[3], ci.precision, null, digits, 10,
                     nullable ? columnNullable() : columnNoNulls(), r[10], def, null, null, ci.precision, num(r[9]),
@@ -246,6 +246,18 @@ final class OrasshDatabaseMetaData implements DatabaseMetaData {
                 "SCOPE_TABLE", "SOURCE_DATA_TYPE", "IS_AUTOINCREMENT", "IS_GENERATEDCOLUMN"},
                 new int[] {STR, STR, STR, STR, INT, STR, INT, INT, INT, INT, INT, STR, STR, INT, INT, INT, INT, STR, STR, STR, STR,
                         Types.SMALLINT, STR, STR}, rows);
+    }
+
+    /**
+     * The default of one column. DATA_DEFAULT is a LONG, and sqlplus writes a LONG in CSV with an
+     * opening quote but no closing one, which would swallow the rows after it; so it is read alone,
+     * as the only row of its own query, where nothing follows it.
+     */
+    private String defaultOf(String owner, String table, String column) throws SQLException {
+        List<String[]> found = query("SELECT DATA_DEFAULT FROM ALL_TAB_COLS WHERE OWNER = " + literal(owner)
+                + " AND TABLE_NAME = " + literal(table) + " AND COLUMN_NAME = " + literal(column));
+        String v = found.isEmpty() ? null : found.get(0)[0];
+        return v == null || v.trim().isEmpty() ? null : v.trim();
     }
 
     private static int columnNullable() { return java.sql.ResultSetMetaData.columnNullable; }
