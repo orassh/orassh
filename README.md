@@ -247,12 +247,20 @@ IntelliJ IDEA / DataGrip:
 5. Create a *Data Source* with that driver and fill in:
    - *Host* = the SSH host, *Port* = the SSH port (22).
    - *User* and *Password* = the **database** user and password (properties `user`, `password`).
-   - *Database* = the name passed to `sqlplus`. What it means is set by `dbType`: a service name (default), a SID, or a `tnsnames.ora` alias.
-   - Tab *Advanced*: `ssh.user` is **required** (the SSH login). `ssh.keyFile`, `ssh.password`, `ssh.keyPassphrase`, `ssh.strictHostKey`, `dbType` (`service`, `sid` or `tns`) and the other properties from the [property table](#properties) are optional, with the same names.
+   - *Database* = the service name (default), or a `tnsnames.ora` alias when `dbType=tns`.
+   - Tab *Advanced*: set `ssh.user` (the SSH login) unless the URL has an `sshuser@` part, which this template does not. `ssh.keyFile`, `ssh.password`, `ssh.keyPassphrase`, `ssh.strictHostKey`, `dbType` (`service` or `tns`), `sudo` and the other properties from the [property table](#properties) are optional, with the same names.
 6. *Test Connection*, then the *Schemas* tab: pick which schemas to show.
 
-Without `ssh.user` the URL is rejected (`SQLException`, SQLState `08001`)
-and *Test Connection* shows the error.
+If neither `sshuser@` in the URL nor `ssh.user` is set, the URL is rejected
+(`SQLException`, SQLState `08001`) and *Test Connection* shows the error.
+
+With `sudo` set, the *Password* field holds two passwords,
+`databasepassword|sudopassword`: see [sudo](#sudo).
+
+The client template covers the usual case, a service name. A SID
+(`host|SID/servicename`) and the user `/ as sysdba` (`host|SID`) need a full
+URL as described in [Connection URL](#connection-url), not the client
+template.
 
 Other clients (DBeaver, SQuirreL) need the same three things: the jar, the
 class name and the URL (without a user part, with `ssh.user` as a property).
