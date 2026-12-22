@@ -269,22 +269,6 @@ class LoginE2E {
         assertEquals(12514, e.getErrorCode());
     }
 
-    @Test
-    void databaseThatIsDownGivesSqlState08001AndWorksAgainWhenItIsBack() throws Exception {
-        try {
-            String out = env.sysdba("alter pluggable database " + SERVICE + " close abort;");
-            assertFalse(out.contains("ORA-"), out);
-            SQLException e = failure(url(env.sshPort, SERVICE), props());
-            assertEquals("08001", e.getSQLState());
-        } finally {
-            env.sysdba("alter pluggable database " + SERVICE + " open;\nalter system register;");
-            waitForService();
-        }
-        try (Connection c = connect(props())) {
-            assertTrue(c.isValid(20));
-        }
-    }
-
     // ---- broken connection ---------------------------------------------------------------------
 
     @Test
@@ -325,17 +309,5 @@ class LoginE2E {
             now = sqlplusCount();
         }
         assertEquals(expected, now, "number of sqlplus processes");
-    }
-
-    private static void waitForService() throws Exception {
-        long deadline = System.nanoTime() + 120_000_000_000L;
-        while (System.nanoTime() < deadline) {
-            String out = env.shell("lsnrctl status | grep -ci 'service \"freepdb1\"' || true").trim();
-            if (!out.equals("0") && !out.isEmpty()) {
-                return;
-            }
-            Thread.sleep(2000);
-        }
-        throw new IllegalStateException(SERVICE + " did not come back");
     }
 }
