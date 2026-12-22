@@ -291,9 +291,8 @@ class LoginE2E {
     void connectionIsNotValidAfterSqlplusIsKilled() throws Exception {
         try (Connection c = connect(props())) {
             assertTrue(c.isValid(20));
-            // The container has no pkill: find sqlplus in /proc ('nolo[g]' keeps this very command out of the match).
-            env.shell("for p in /proc/[0-9]*; do if tr '\\0' ' ' < $p/cmdline 2>/dev/null"
-                    + " | grep -q 'sqlplus -L -S /nolo[g]'; then kill -9 ${p#/proc/}; fi; done");
+            // The container has no pkill: find sqlplus by process name in /proc.
+            env.shell("for p in /proc/[0-9]*; do if [ \"$(cat $p/comm 2>/dev/null)\" = sqlplus ]; then kill -9 ${p#/proc/}; fi; done");
             assertFalse(c.isValid(10));
         }
     }
@@ -315,8 +314,7 @@ class LoginE2E {
     // ---- helpers -------------------------------------------------------------------------------
 
     private static String sqlplusCount() throws Exception {
-        return env.shell("n=0; for p in /proc/[0-9]*; do if tr '\\0' ' ' < $p/cmdline 2>/dev/null"
-                + " | grep -q 'sqlplus -L -S /nolo[g]'; then n=$((n+1)); fi; done; echo $n").trim();
+        return env.shell("n=0; for p in /proc/[0-9]*; do if [ \"$(cat $p/comm 2>/dev/null)\" = sqlplus ]; then n=$((n+1)); fi; done; echo $n").trim();
     }
 
     private static void waitForSqlplusCount(String expected) throws Exception {
