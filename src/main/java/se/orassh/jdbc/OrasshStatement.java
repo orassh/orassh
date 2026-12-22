@@ -40,6 +40,8 @@ final class OrasshStatement extends UnsupportedStatement {
     private int queryTimeout;
     private boolean closed;
     private boolean closeOnCompletion;
+    /** False for the driver's own catalog queries, so they do not look up their own columns. */
+    boolean lookupColumns = true;
 
     OrasshStatement(OrasshConnection connection, SqlplusSession session) {
         this.connection = connection;
@@ -96,6 +98,8 @@ final class OrasshStatement extends UnsupportedStatement {
     private void run(SqlText text) throws SQLException {
         closeResultSet();
         updateCount = -1;
+        java.util.Map<String, ColumnInfo> columns = lookupColumns && text.kind == SqlText.Kind.QUERY
+                ? ColumnLookup.load(connection, text.sql) : null;
         SqlplusSession.Execution exec = session.begin(text, fetchSize, queryTimeout * 1000L);
         running = exec;
         if (queryTimeout > 0) {
@@ -116,7 +120,7 @@ final class OrasshStatement extends UnsupportedStatement {
                     exec.throwError(out);
                     throw new SQLException("sqlplus gave no result: " + String.join(" ", out), "HY000");
                 }
-                resultSet = new OrasshResultSet(exec, this, first, fetchSize, maxRows, this::done);
+                resultSet = new OrasshResultSet(exec, this, first, fetchSize, maxRows, this::done, columns);
                 handedOver = true;
             } else {
                 List<String> out = new ArrayList<>();

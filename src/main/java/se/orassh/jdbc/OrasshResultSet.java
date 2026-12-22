@@ -30,6 +30,9 @@ final class OrasshResultSet extends UnsupportedResultSet {
     private final Runnable onDone;
     private final String headerText;
     private final int[] types;
+    private final java.util.Map<String, ColumnInfo> catalog;
+    private int[] longest;
+    private int[] mostDecimals;
 
     private CsvRow pending;
     private CsvRow current;
@@ -41,8 +44,10 @@ final class OrasshResultSet extends UnsupportedResultSet {
 
     /** Reads the first row (if there is one) so the column types are known. */
     OrasshResultSet(SqlplusSession.Execution exec, OrasshStatement statement, String headerLine,
-                    int fetchSize, int maxRows, Runnable onDone) throws SQLException {
+                    int fetchSize, int maxRows, Runnable onDone,
+                    java.util.Map<String, ColumnInfo> catalog) throws SQLException {
         this.exec = exec;
+        this.catalog = catalog == null ? java.util.Collections.emptyMap() : catalog;
         this.statement = statement;
         this.headerText = headerLine;
         // sqlplus prints no header at all when a query gives no rows: the result is then empty
@@ -56,6 +61,8 @@ final class OrasshResultSet extends UnsupportedResultSet {
         this.onDone = onDone;
         this.types = new int[names.length];
         java.util.Arrays.fill(types, Types.VARCHAR);
+        this.longest = new int[names.length];
+        this.mostDecimals = new int[names.length];
         if (headerLine == null) {
             exhausted = true;
             finish();
@@ -121,7 +128,24 @@ final class OrasshResultSet extends UnsupportedResultSet {
                 text = text + "\n" + more;
             }
             rowsInPage++;
-            return CsvRow.parse(text);
+            CsvRow row = CsvRow.parse(text);
+            observe(row);
+            return row;
+        }
+    }
+
+    /** Remembers how wide the values are, for the column sizes when the catalog does not tell. */
+    private void observe(CsvRow row) {
+        for (int i = 0; i < names.length && i < row.size(); i++) {
+            String v = row.get(i);
+            if (v == null) {
+                continue;
+            }
+            longest[i] = Math.max(longest[i], v.length());
+            int dot = v.indexOf('.');
+            if (dot >= 0) {
+                mostDecimals[i] = Math.max(mostDecimals[i], v.length() - dot - 1);
+            }
         }
     }
 
@@ -177,7 +201,7 @@ final class OrasshResultSet extends UnsupportedResultSet {
             throw new SQLException("The result set is not on a row", "24000");
         }
         if (column < 1 || column > current.size() || column > names.length) {
-            throw new SQLException("Column index out of range: " + column, "S1002");
+            throw new SQLException("Invalid column index: " + column, "S1002");
         }
         String v = current.get(column - 1);
         wasNull = v == null;
@@ -359,6 +383,19 @@ final class OrasshResultSet extends UnsupportedResultSet {
     @Override
     public ResultSetMetaData getMetaData() throws SQLException {
         checkOpen();
-        return new OrasshResultSetMetaData(names, types);
+        ColumnInfo[] info = new ColumnInfo[names.length];
+        for (int i = 0; i < info.length; i++) {
+            ColumnInfo known = catalog.get(names[i]);
+            if (known != null) {
+                info[i] = known;
+            } else if (types[i] == Types.NUMERIC) {
+                info[i] = ColumnInfo.unknown(Math.max(1, longest[i] - (mostDecimals[i] > 0 ? 1 : 0)), mostDecimals[i], Math.max(1, longest[i]));
+            } else if (types[i] == Types.TIMESTAMP) {
+                info[i] = ColumnInfo.unknown(29, 0, 29);
+            } else {
+                info[i] = ColumnInfo.unknown(Math.max(1, longest[i]), 0, Math.max(1, longest[i]));
+            }
+        }
+        return new OrasshResultSetMetaData(names, types, info);
     }
 }

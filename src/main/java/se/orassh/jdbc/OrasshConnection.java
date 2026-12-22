@@ -33,8 +33,13 @@ final class OrasshConnection implements Connection {
     private String catalog;
     private int isolation = TRANSACTION_READ_COMMITTED;
 
-    OrasshConnection(SqlplusSession session) {
+    private final String url;
+    private final String user;
+
+    OrasshConnection(SqlplusSession session, String url, String user) {
         this.session = session;
+        this.url = url;
+        this.user = user;
     }
 
     private static SQLFeatureNotSupportedException todo(String what) {
@@ -155,7 +160,35 @@ final class OrasshConnection implements Connection {
     @Override public Savepoint setSavepoint() throws SQLException { throw todo("savepoints"); }
     @Override public Savepoint setSavepoint(String name) throws SQLException { throw todo("savepoints"); }
     @Override public void releaseSavepoint(Savepoint savepoint) throws SQLException { throw todo("savepoints"); }
-    @Override public DatabaseMetaData getMetaData() throws SQLException { throw todo("metadata"); }
+    @Override
+    public DatabaseMetaData getMetaData() throws SQLException {
+        open();
+        return new OrasshDatabaseMetaData(this);
+    }
+
+    /** Runs a query of the driver's own and reads every row as text, so nothing is left open. */
+    java.util.List<String[]> queryRows(String sql) throws SQLException {
+        open();
+        OrasshStatement st = new OrasshStatement(this, session);
+        st.lookupColumns = false;
+        try (java.sql.ResultSet rs = st.executeQuery(sql)) {
+            int n = rs.getMetaData().getColumnCount();
+            java.util.List<String[]> rows = new java.util.ArrayList<>();
+            while (rs.next()) {
+                String[] r = new String[n];
+                for (int i = 0; i < n; i++) {
+                    r[i] = rs.getString(i + 1);
+                }
+                rows.add(r);
+            }
+            return rows;
+        } finally {
+            st.close();
+        }
+    }
+
+    String url() { return url; }
+    String user() { return user; }
     @Override public Clob createClob() throws SQLException { throw todo("LOBs"); }
     @Override public Blob createBlob() throws SQLException { throw todo("LOBs"); }
     @Override public NClob createNClob() throws SQLException { throw todo("LOBs"); }

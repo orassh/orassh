@@ -27,7 +27,7 @@ public class Driver implements java.sql.Driver {
         ConnectionUrl parsed = ConnectionUrl.parse(url, info);
         int seconds = DriverManager.getLoginTimeout();
         int timeoutMillis = seconds > 0 ? seconds * 1000 : 30_000;
-        return new OrasshConnection(SqlplusSession.open(parsed, timeoutMillis));
+        return new OrasshConnection(SqlplusSession.open(parsed, timeoutMillis), url, parsed.user());
     }
 
     @Override
