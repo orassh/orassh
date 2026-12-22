@@ -272,7 +272,7 @@ class LoginE2E {
     @Test
     void databaseThatIsDownGivesSqlState08001AndWorksAgainWhenItIsBack() throws Exception {
         try {
-            String out = env.sysdba("alter pluggable database " + SERVICE + " close immediate;");
+            String out = env.sysdba("alter pluggable database " + SERVICE + " close abort;");
             assertFalse(out.contains("ORA-"), out);
             SQLException e = failure(url(env.sshPort, SERVICE), props());
             assertEquals("08001", e.getSQLState());
