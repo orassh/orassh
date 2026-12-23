@@ -133,4 +133,36 @@ class SqlTextTest {
                 OrasshStatement.showRows(java.util.List.of("\"Fixed Size\",5079792,\"bytes\"")));
         assertEquals(java.util.List.of("\"OUTPUT\""), OrasshStatement.showRows(java.util.List.of()));
     }
+
+    private static void assertBlocked(String sql) {
+        SQLException e = assertThrows(SQLException.class, () -> SqlText.parse(sql), sql);
+        assertEquals(SqlText.SQLSTATE_BLOCKED, e.getSQLState());
+    }
+
+    @Test
+    void refusesALineInsideAStringThatSqlplusWouldTakeAsACommand() {
+        assertBlocked("select 'a\n.\nhost id' from dual");
+        assertBlocked("select 'a\n~host id\n' from dual");
+        assertBlocked("select 'a\n  ~host id\n' from dual");
+        assertBlocked("select 'a\n/\n' from dual");
+    }
+
+    @Test
+    void treatsCarriageReturnAsALineBreak() {
+        assertBlocked("select 'a\r.\r' from dual");
+        assertBlocked("select 'a\r~host id' from dual");
+        assertBlocked("select 'a\r/\r' from dual");
+    }
+
+    @Test
+    void refusesControlCharacters() {
+        assertBlocked("select 1 from dual\u0003");
+        assertBlocked("select 1\u001b from dual");
+    }
+
+    @Test
+    void aSemicolonOrHashInsideAStringIsPlainText() throws Exception {
+        assertEquals("select 'a;\nb' from dual", SqlText.parse("select 'a;\nb' from dual").sql);
+        assertEquals("select '#\n#x' from dual", SqlText.parse("select '#\n#x' from dual").sql);
+    }
 }

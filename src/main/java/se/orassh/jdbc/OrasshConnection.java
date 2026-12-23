@@ -75,7 +75,7 @@ final class OrasshConnection implements Connection {
             return;
         }
         if (autoCommit) {
-            session.command("commit;"); // switching it on commits what is pending, as JDBC says
+            session.command("commit\n/"); // switching it on commits what is pending, as JDBC says
         }
         session.command("set autocommit " + (autoCommit ? "on" : "off"));
         this.autoCommit = autoCommit;
@@ -139,7 +139,7 @@ final class OrasshConnection implements Connection {
         if (autoCommit) {
             throw new SQLException("commit cannot be called while auto-commit is on", "25000");
         }
-        session.command("commit;");
+        session.command("commit\n/");
     }
 
     @Override
@@ -148,7 +148,7 @@ final class OrasshConnection implements Connection {
         if (autoCommit) {
             throw new SQLException("rollback cannot be called while auto-commit is on", "25000");
         }
-        session.command("rollback;");
+        session.command("rollback\n/");
     }
 
     @Override public void rollback(Savepoint savepoint) throws SQLException { throw todo("savepoints"); }

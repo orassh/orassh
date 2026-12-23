@@ -27,12 +27,12 @@ final class Execution implements AutoCloseable {
 
     private static final long CANCEL_PAUSE_MILLIS = 300;
     private static final long DRAIN_TIMEOUT_SECONDS = 60;
-    private static final Pattern STALE_MARKER = Pattern.compile("ORASSH_(BEGIN|END|CANCEL)_\\d+");
 
     private final LineChannel channel;
     private final Host host;
     private final LongSupplier nanoClock;
     private final Sleeper sleeper;
+    private final Pattern staleMarker;
     private final String begin;
     private final String end;
     private final String cancelMarker;
@@ -43,11 +43,14 @@ final class Execution implements AutoCloseable {
     private boolean released;
     private volatile boolean timedOut;
 
-    Execution(long id, LineChannel channel, Host host, LongSupplier nanoClock, Sleeper sleeper) {
+    Execution(String id, LineChannel channel, Host host, LongSupplier nanoClock, Sleeper sleeper) {
         this.channel = channel;
         this.host = host;
         this.nanoClock = nanoClock;
         this.sleeper = sleeper;
+        // only markers of this session count: a line of data cannot know the nonce in front of the number
+        String sessionPart = id.substring(0, id.lastIndexOf('_') + 1);
+        this.staleMarker = Pattern.compile("ORASSH_(BEGIN|END|CANCEL)_" + Pattern.quote(sessionPart) + "\\d+");
         this.begin = "ORASSH_BEGIN_" + id;
         this.end = "ORASSH_END_" + id;
         this.cancelMarker = "ORASSH_CANCEL_" + id;
@@ -139,7 +142,7 @@ final class Execution implements AutoCloseable {
     }
 
     private boolean isMarkerOfAnother(String trimmed) {
-        return STALE_MARKER.matcher(trimmed).matches() && !trimmed.equals(end) && !trimmed.equals(cancelMarker);
+        return staleMarker.matcher(trimmed).matches() && !trimmed.equals(end) && !trimmed.equals(cancelMarker);
     }
 
     private String take() throws SQLException {
