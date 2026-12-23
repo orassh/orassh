@@ -6,8 +6,6 @@ import com.jcraft.jsch.Session;
 
 import java.io.IOException;
 import java.sql.SQLException;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -25,8 +23,6 @@ final class SqlplusSession implements AutoCloseable {
     static final int PAGE_SIZE = 50000;
     /** The most rows fetched at a time, whatever the fetch size says. */
     static final int MAX_FETCH = 500;
-    private static final long CANCEL_PAUSE_MILLIS = 300;
-    private static final Pattern STALE_MARKER = Pattern.compile("ORASSH_(BEGIN|END|CANCEL)_\\d+");
     private static final Pattern ORA = Pattern.compile("\\b(ORA|SP2|TNS)-(\\d{4,5}):.*");
     private static final Pattern ERROR_LINE = Pattern.compile("(ORA|SP2)-(\\d{4,5}): ?(.*)");
 
@@ -34,6 +30,11 @@ final class SqlplusSession implements AutoCloseable {
     private final JschLineChannel channel;
     private final Semaphore gate = new Semaphore(1, true);
     private final AtomicLong ids = new AtomicLong();
+    private final Execution.Host host = new Execution.Host() {
+        @Override public void statementDone() { gate.release(); }
+        @Override public void abandonSession() { close(); }
+        @Override public boolean isSessionClosed() { return closed; }
+    };
     private volatile boolean closed;
 
     private SqlplusSession(Session ssh, JschLineChannel channel) {
@@ -134,8 +135,8 @@ final class SqlplusSession implements AutoCloseable {
             }
             channel.discardPending();
             channel.setWindow(rowsPerFetch(fetchRows) + 2);
-            Execution e = new Execution(ids.incrementAndGet());
-            e.start(text, fetchRows);
+            Execution e = new Execution(ids.incrementAndGet(), channel, host, System::nanoTime, Sleeper.THREAD);
+            e.start(text, rowsPerFetch(fetchRows));
             return e;
         } catch (SQLException | RuntimeException e) {
             gate.release();
@@ -150,252 +151,6 @@ final class SqlplusSession implements AutoCloseable {
             e.run(command);
         } finally {
             e.close();
-        }
-    }
-
-    /** One statement running in the session, from the moment it is sent until its output is read away. */
-    final class Execution implements AutoCloseable {
-        private final long id;
-        private final String begin;
-        private final String end;
-        private final String cancelMarker;
-        private boolean cancelSent;
-        private boolean finished;
-        private boolean started;
-        private volatile boolean timedOut;
-        private boolean released;
-        private final ArrayDeque<String> replay = new ArrayDeque<>();
-
-        private Execution(long id) {
-            this.id = id;
-            this.begin = "ORASSH_BEGIN_" + id;
-            this.end = "ORASSH_END_" + id;
-            this.cancelMarker = "ORASSH_CANCEL_" + id;
-        }
-
-        private void start(SqlText text, int fetchRows) throws SQLException {
-            if (text != null) {
-                int rows = rowsPerFetch(fetchRows);
-                StringBuilder b = new StringBuilder();
-                b.append("set arraysize ").append(rows).append('\n');
-                if (text.kind == SqlText.Kind.UPDATE) {
-                    b.append("set feedback on\n");
-                }
-                b.append("prompt ").append(begin).append('\n');
-                // SHOW is a sqlplus command and runs as it is read; SQL runs with the "/" after it
-                b.append(text.sql).append(text.kind == SqlText.Kind.SHOW ? "\n" : "\n/\n");
-                if (text.kind == SqlText.Kind.UPDATE) {
-                    b.append("set feedback off\n");
-                }
-                b.append("prompt ").append(end).append('\n');
-                channel.sendRaw(b.toString());
-                started = true;
-            }
-        }
-
-        /** Sends one sqlplus command and reads its output to the end, throwing the first error. */
-        private void run(String command) throws SQLException {
-            channel.sendRaw("prompt " + begin + "\n" + command + "\nprompt " + end + "\n");
-            started = true;
-            String line = awaitBegin();
-            List<String> out = new ArrayList<>();
-            while (line != null) {
-                out.add(line);
-                line = next();
-            }
-            throwError(out);
-        }
-
-        /** Reads up to the start marker of this statement; the first line after it, or null at the end. */
-        String awaitBegin() throws SQLException {
-            while (true) {
-                String line = take();
-                if (line == null) {
-                    return null;
-                }
-                if (line.trim().equals(begin)) {
-                    return next();
-                }
-            }
-        }
-
-        /** Lines that {@link #next()} hands out again, before anything else, once the output is read. */
-        void replay(List<String> lines) {
-            synchronized (this) {
-                replay.addAll(lines);
-            }
-        }
-
-        /** The next line of output; {@code null} when the statement has ended. */
-        String next() throws SQLException {
-            synchronized (this) {
-                if (!replay.isEmpty()) {
-                    return replay.poll();
-                }
-            }
-            while (true) {
-                String line = take();
-                if (line == null) {
-                    return null;
-                }
-                String t = line.trim();
-                if (STALE_MARKER.matcher(t).matches() && !t.equals(end) && !t.equals(cancelMarker)) {
-                    continue;
-                }
-                if (t.equals(end)) {
-                    boolean wait;
-                    synchronized (this) {
-                        wait = cancelSent;
-                        if (!wait) {
-                            finished = true;
-                        }
-                    }
-                    if (!wait) {
-                        release();
-                        return null;
-                    }
-                    continue; // the cancel marker follows
-                }
-                if (t.equals(cancelMarker)) {
-                    synchronized (this) {
-                        finished = true;
-                    }
-                    release();
-                    return null;
-                }
-                return line;
-            }
-        }
-
-        private String take() throws SQLException {
-            synchronized (this) {
-                if (finished) {
-                    return null;
-                }
-            }
-            String line = channel.poll(-1);
-            if (line == JschLineChannel.EOF) {
-                synchronized (this) {
-                    finished = true;
-                }
-                release();
-                throw new SQLException(closed ? "The connection is closed" : "The connection to sqlplus was lost",
-                        closed ? "08003" : SqlStates.LOST);
-            }
-            return line;
-        }
-
-        boolean isFinished() {
-            synchronized (this) {
-                return finished;
-            }
-        }
-
-        void setTimedOut() { timedOut = true; }
-
-        boolean isTimedOut() { return timedOut; }
-
-        /**
-         * Interrupts the statement with Ctrl-C and asks for a marker of its own, because the
-         * terminal throws away input that is waiting when Ctrl-C comes. Safe to call from any thread
-         * and when the statement is already done.
-         */
-        void cancel() {
-            synchronized (this) {
-                if (finished || cancelSent || !started) {
-                    return;
-                }
-                cancelSent = true;
-            }
-            try {
-                channel.sendRaw("\u0003");
-                // The terminal drops what arrives in the same breath as Ctrl-C, and sqlplus then
-                // throws away the first line it reads: wait a moment, send an empty line to lose, then the marker.
-                Sleeper.THREAD.sleep(CANCEL_PAUSE_MILLIS);
-                channel.sendRaw("\n");
-                channel.sendRaw("prompt " + cancelMarker + "\n");
-            } catch (SQLException ignored) {
-                // the connection is gone; reading will report it
-            }
-        }
-
-        /** Throws the first ORA-/SP2- error found among the lines, with its code. */
-        void throwError(List<String> lines) throws SQLException {
-            for (String l : lines) {
-                SQLException e = errorOf(l, timedOut);
-                if (e != null) {
-                    throw e;
-                }
-            }
-        }
-
-        /** Reads away what is left of the output; cancels first when the statement is not done. */
-        void drain() throws SQLException {
-            // What has already arrived may hold the end marker: then there is nothing to interrupt.
-            String waiting;
-            while (!isFinished() && (waiting = channel.poll(System.nanoTime())) != null && waiting != JschLineChannel.EOF) {
-                if (waiting.trim().equals(end)) {
-                    synchronized (this) {
-                        finished = !cancelSent;
-                    }
-                    if (isFinished()) {
-                        release();
-                    }
-                }
-            }
-            if (isFinished()) {
-                return;
-            }
-            cancel();
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
-            while (!isFinished()) {
-                String line = channel.poll(deadline);
-                if (line == null) {
-                    // sqlplus does not answer: the session cannot be trusted any more
-                    SqlplusSession.this.close();
-                    synchronized (this) {
-                        finished = true;
-                    }
-                    release();
-                    throw new SQLException("sqlplus did not stop the statement; the connection was closed", SqlStates.LOST);
-                }
-                if (line == JschLineChannel.EOF) {
-                    synchronized (this) {
-                        finished = true;
-                    }
-                    release();
-                    return;
-                }
-                String t = line.trim();
-                if (t.equals(cancelMarker)) {
-                    synchronized (this) {
-                        finished = true;
-                    }
-                    release();
-                }
-            }
-        }
-
-        private void release() {
-            synchronized (this) {
-                if (released) {
-                    return;
-                }
-                released = true;
-            }
-            gate.release();
-        }
-
-        /** Ends the statement: cancels it if it is half read, and lets the next statement start. */
-        @Override
-        public void close() {
-            try {
-                drain();
-            } catch (SQLException ignored) {
-                // the session was closed by drain
-            } finally {
-                release();
-            }
         }
     }
 

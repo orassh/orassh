@@ -8,10 +8,8 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
 /**
@@ -20,18 +18,11 @@ import java.util.function.LongSupplier;
  */
 final class JschLineChannel implements LineChannel {
 
-    /** Handed out by {@link #poll} when the connection has ended and everything has been read. */
-    static final String EOF = new String("\u0000eof");
-
     private final ChannelExec channel;
     private final OutputStream toSqlplus;
     private final LongSupplier nanoClock;
     private final Sleeper sleeper;
-    private final Object pipe = new Object();
-    private final ArrayDeque<String> lines = new ArrayDeque<>();
-    private int window = 64;
-    private boolean abandoned;
-    private volatile boolean eof;
+    private final LineWindow window;
     private volatile boolean timedOut;
 
     JschLineChannel(ChannelExec channel, LongSupplier nanoClock, Sleeper sleeper) throws IOException {
@@ -39,6 +30,7 @@ final class JschLineChannel implements LineChannel {
         this.toSqlplus = channel.getOutputStream();
         this.nanoClock = nanoClock;
         this.sleeper = sleeper;
+        this.window = new LineWindow(nanoClock);
     }
 
     /** Opens the channel and starts reading from it. */
@@ -55,15 +47,12 @@ final class JschLineChannel implements LineChannel {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     // The terminal turns \n into \r\n; readLine() already ate that, strip stray \r.
-                    put(line.replace("\r", ""));
+                    window.put(line.replace("\r", ""));
                 }
             } catch (IOException | InterruptedException ignored) {
                 // the channel was closed
             } finally {
-                synchronized (pipe) {
-                    eof = true;
-                    pipe.notifyAll();
-                }
+                window.end();
             }
         }, "orassh-sqlplus-reader");
         t.setDaemon(true);
@@ -76,7 +65,8 @@ final class JschLineChannel implements LineChannel {
     }
 
     /** Sends text as it is, without a line break. */
-    void sendRaw(String text) throws SQLException {
+    @Override
+    public void sendRaw(String text) throws SQLException {
         try {
             synchronized (toSqlplus) {
                 toSqlplus.write(text.getBytes(StandardCharsets.UTF_8));
@@ -87,60 +77,14 @@ final class JschLineChannel implements LineChannel {
         }
     }
 
-    /** Called by the reader thread: waits while a whole window of lines is waiting to be read. */
-    private void put(String line) throws InterruptedException {
-        synchronized (pipe) {
-            while (lines.size() >= window && !abandoned) {
-                pipe.wait();
-            }
-            lines.add(line);
-            pipe.notifyAll();
-        }
+    @Override
+    public String poll(long deadlineNanos) throws SQLException {
+        return window.poll(deadlineNanos);
     }
 
-    /**
-     * The next line from sqlplus; {@code null} when the deadline passes (a negative deadline waits
-     * for ever) and {@link #EOF} when the connection has ended and everything has been read.
-     */
-    String poll(long deadlineNanos) throws SQLException {
-        synchronized (pipe) {
-            while (lines.isEmpty()) {
-                if (eof || abandoned) {
-                    return EOF;
-                }
-                waitForLine(deadlineNanos);
-                if (deadlineNanos >= 0 && deadlineNanos - nanoClock.getAsLong() <= 0 && lines.isEmpty()) {
-                    return null;
-                }
-            }
-            String line = lines.poll();
-            pipe.notifyAll();
-            return line;
-        }
-    }
-
-    private void waitForLine(long deadlineNanos) throws SQLException {
-        try {
-            if (deadlineNanos < 0) {
-                pipe.wait();
-            } else {
-                long left = deadlineNanos - nanoClock.getAsLong();
-                if (left > 0) {
-                    TimeUnit.NANOSECONDS.timedWait(pipe, left);
-                }
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new SQLException("Interrupted while waiting for sqlplus", SqlStates.LOST, e);
-        }
-    }
-
-    /** How many lines sqlplus may get ahead of the reader. */
-    void setWindow(int count) {
-        synchronized (pipe) {
-            window = Math.max(1, count);
-            pipe.notifyAll();
-        }
+    @Override
+    public void setWindow(int count) {
+        window.setWindow(count);
     }
 
     @Override
@@ -184,24 +128,18 @@ final class JschLineChannel implements LineChannel {
         }
     }
 
-    /** Drops what has been read but not used. */
-    void discardPending() {
-        synchronized (pipe) {
-            lines.clear();
-            pipe.notifyAll();
-        }
+    @Override
+    public void discardPending() {
+        window.discard();
     }
 
     /** Stops waiting for more: readers get {@link #EOF} and the reader thread is let go. */
     void abandon() {
-        synchronized (pipe) {
-            abandoned = true;
-            pipe.notifyAll();
-        }
+        window.abandon();
     }
 
     boolean hasEnded() {
-        return eof;
+        return window.hasEnded();
     }
 
     boolean isOpen() {

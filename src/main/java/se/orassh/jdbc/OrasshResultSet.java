@@ -21,7 +21,7 @@ final class OrasshResultSet extends UnsupportedResultSet {
 
     private static final Pattern TIMESTAMP = Pattern.compile("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?");
 
-    private final SqlplusSession.Execution exec;
+    private final Execution exec;
     private final OrasshStatement statement;
     private final CsvRow header;
     private final String[] names;
@@ -40,7 +40,7 @@ final class OrasshResultSet extends UnsupportedResultSet {
     private long rowNumber;
 
     /** Reads the first row (if there is one) so the column types are known. */
-    OrasshResultSet(SqlplusSession.Execution exec, OrasshStatement statement, String headerLine,
+    OrasshResultSet(Execution exec, OrasshStatement statement, String headerLine,
                     int fetchSize, int maxRows, Runnable onDone) throws SQLException {
         this.exec = exec;
         this.statement = statement;
