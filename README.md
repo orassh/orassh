@@ -14,9 +14,10 @@ you add to a database client (see [Download](#download)).
 
 ## Download
 
-Each release has one file, `orassh-<version>.jar`, with the driver and
-its SSH library inside. It needs Java 11 or later and nothing else.
-Download it from the [Releases](https://github.com/orassh/orassh/releases)
+Each release has `orassh-<version>.jar`, with the driver and
+its SSH library inside, and `orassh-<version>.zip`, the
+[IntelliJ plugin](#intellij-plugin). The jar needs Java 11 or later and
+nothing else. Download it from the [Releases](https://github.com/orassh/orassh/releases)
 page, or with `curl`:
 
     curl -LO https://github.com/orassh/orassh/releases/download/v0.1.0/orassh-0.1.0.jar
@@ -251,6 +252,26 @@ the size is taken from the values read so far, nullability is unknown, and
 the table and schema names are empty. A column index outside the result
 throws `SQLException` with SQLState `S1002` and the text
 `Invalid column index: 5`.
+
+## IntelliJ plugin
+
+For IntelliJ IDEA Ultimate and DataGrip (anything with Database Tools) the
+plugin adds **orassh** to the list of data sources: no jar, class name or
+URL template to fill in.
+
+1. Download `orassh-<version>.zip` from the [Releases](https://github.com/orassh/orassh/releases) page.
+2. *Settings → Plugins → ⚙ → Install Plugin from Disk…*, pick the zip and restart the IDE.
+3. *Database → + → Data Source → orassh*, then fill in host, database, user and password.
+
+The properties from the [property table](#properties) are in the *Advanced*
+tab with their descriptions and defaults. To set an environment variable
+(`env.ORACLE_HOME`, `env.TNS_ADMIN`, `env.NLS_LANG`) add a property with that
+name there. If you added the driver by hand before, remove it when you install
+the plugin, so there is only one driver called orassh.
+
+Other clients (DBeaver, plain JDBC) use the standalone jar as before; see below.
+The plugin is built in `intellij/`: `./mvnw package`, then `./gradlew test verifyPlugin`
+in that directory (JDK 21).
 
 ## Using orassh in a database client
 

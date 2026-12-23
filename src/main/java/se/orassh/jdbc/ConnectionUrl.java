@@ -34,9 +34,14 @@ public final class ConnectionUrl {
     /** How the name after the slash is interpreted by sqlplus. */
     public enum DbType { SERVICE, TNS }
 
-    private static final Set<String> KNOWN = Set.of(
-            "user", "password", "ssh.user", "ssh.password", "ssh.keyFile",
-            "ssh.keyPassphrase", "ssh.agent", "ssh.strictHostKey", "dbType", "sqlplus.path", "sudo");
+    private static final Set<String> KNOWN = knownNames();
+
+    private static Set<String> knownNames() {
+        Set<String> names = new java.util.HashSet<>(DriverProperties.names());
+        names.add("user");
+        names.add("password");
+        return Collections.unmodifiableSet(names);
+    }
 
     private final String host;
     private final int port;
@@ -226,7 +231,7 @@ public final class ConnectionUrl {
             String name = e.getKey();
             if (KNOWN.contains(name)) {
                 properties.put(name, e.getValue());
-            } else if (name.startsWith("env.") && name.length() > 4) {
+            } else if (name.startsWith(DriverProperties.ENV_PREFIX) && name.length() > 4) {
                 env.put(name.substring(4), e.getValue());
             } else {
                 throw new SQLException("Unknown property: " + name, SQLSTATE);
@@ -320,6 +325,31 @@ public final class ConnectionUrl {
 
         return new ConnectionUrl(host, port, sshUser, sid, service, dbType, dbUser, sysdba, osAuth,
                 dbPassword, sudo, sudoPassword, properties, env);
+    }
+
+    /**
+     * True if the URL names the SSH user itself ({@code user@host}) or sets {@code ssh.user} in its
+     * query. Lenient: it never throws, for {@link Driver#getPropertyInfo}.
+     */
+    static boolean urlHasSshUser(String url) {
+        if (!accepts(url) || !url.startsWith("//", PREFIX.length())) {
+            return false;
+        }
+        String rest = url.substring(PREFIX.length() + 2);
+        int q = rest.indexOf('?');
+        String query = q >= 0 ? rest.substring(q + 1) : "";
+        String beforeQuery = q >= 0 ? rest.substring(0, q) : rest;
+        int slash = beforeQuery.indexOf('/');
+        String authority = slash >= 0 ? beforeQuery.substring(0, slash) : beforeQuery;
+        if (authority.lastIndexOf('@') > 0) {
+            return true;
+        }
+        for (String pair : query.split("&")) {
+            if (pair.startsWith("ssh.user=") && pair.length() > "ssh.user=".length()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Map<String, String> asMap(Properties info) {

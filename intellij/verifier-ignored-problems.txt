@@ -1,0 +1,3 @@
+# JSch (inside the bundled driver jar) has an optional unix-socket class that needs a library
+# the driver does not use: it is never loaded.
+se.orassh.jdbc:.*Package 'org\.newsclub' is not found.*

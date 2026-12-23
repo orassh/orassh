@@ -37,7 +37,25 @@ public class Driver implements java.sql.Driver {
 
     @Override
     public DriverPropertyInfo[] getPropertyInfo(String url, Properties info) {
-        return new DriverPropertyInfo[0];
+        Properties given = info == null ? new Properties() : info;
+        boolean sshUserKnown = ConnectionUrl.urlHasSshUser(url)
+                || !isEmpty(given.getProperty("ssh.user"));
+        java.util.List<DriverPropertyInfo> result = new java.util.ArrayList<>();
+        for (DriverProperties.Property p : DriverProperties.all()) {
+            String value = given.getProperty(p.name());
+            DriverPropertyInfo i = new DriverPropertyInfo(p.name(), value != null ? value : p.defaultValue());
+            i.description = p.description();
+            i.required = p.name().equals("ssh.user") && !sshUserKnown;
+            if (p.choices() != null) {
+                i.choices = p.choices().toArray(new String[0]);
+            }
+            result.add(i);
+        }
+        return result.toArray(new DriverPropertyInfo[0]);
+    }
+
+    private static boolean isEmpty(String s) {
+        return s == null || s.isEmpty();
     }
 
     @Override
