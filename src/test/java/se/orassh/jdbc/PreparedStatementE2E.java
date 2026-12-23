@@ -50,7 +50,9 @@ class PreparedStatementE2E {
         keyFile.toFile().setReadable(true, true);
         String out = env.sysdba("alter session set container=" + SERVICE + ";\n"
                 + "create user " + DB_USER + " identified by \"" + DB_PASSWORD + "\" quota unlimited on users;\n"
-                + "grant create session, create table to " + DB_USER + ";\n");
+                + "grant create session, create table to " + DB_USER + ";\n"
+                + "grant select_catalog_role to " + DB_USER + ";\n"
+                + "grant select any dictionary to " + DB_USER + ";\n");
         assertFalse(out.contains("ORA-"), "could not create the test user: " + out);
     }
 
@@ -105,6 +107,25 @@ class PreparedStatementE2E {
     }
 
     // ---- the permission query IntelliJ sends ----------------------------------------------------
+
+    @Test
+    void intellijPermissionQueryVerbatimThroughPrepareStatementReturnsBothRows() throws Exception {
+        String sql = "select 'C' as permission\n"
+                + "from sys.session_roles\n"
+                + "where role = 'SELECT_CATALOG_ROLE'\n"
+                + "union\n"
+                + "select 'D' as permission\n"
+                + "from sys.session_privs\n"
+                + "where privilege = 'SELECT ANY DICTIONARY'";
+        try (PreparedStatement ps = conn.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+            assertEquals("PERMISSION", rs.getMetaData().getColumnLabel(1).toUpperCase());
+            assertTrue(rs.next());
+            assertEquals("C", rs.getString("PERMISSION"));
+            assertTrue(rs.next());
+            assertEquals("D", rs.getString(1));
+            assertFalse(rs.next());
+        }
+    }
 
     @Test
     void permissionQueryThroughPrepareStatementReturnsRows() throws Exception {
