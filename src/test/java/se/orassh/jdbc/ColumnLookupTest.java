@@ -33,7 +33,7 @@ class ColumnLookupTest {
 
     @Test
     void literalDoublesQuotes() {
-        assertEquals("'O''Brien'", ColumnLookup.literal("O'Brien"));
+        assertEquals("'O''Brien'", CatalogLiteral.of("O'Brien"));
     }
 
     @Test

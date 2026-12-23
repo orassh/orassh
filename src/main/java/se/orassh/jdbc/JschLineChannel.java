@@ -35,19 +35,18 @@ final class JschLineChannel implements LineChannel {
 
     /** Opens the channel and starts reading from it. */
     void connect(int timeoutMillis) throws IOException, com.jcraft.jsch.JSchException {
-        BufferedReader reader = new BufferedReader(
-                new InputStreamReader(channel.getInputStream(), StandardCharsets.UTF_8));
+        TerminalLineReader reader = new TerminalLineReader(new BufferedReader(
+                new InputStreamReader(channel.getInputStream(), StandardCharsets.UTF_8)));
         channel.connect(timeoutMillis);
         startReader(reader);
     }
 
-    private void startReader(BufferedReader reader) {
+    private void startReader(TerminalLineReader reader) {
         Thread t = new Thread(() -> {
             try {
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    // The terminal turns \n into \r\n; readLine() already ate that, strip stray \r.
-                    window.put(line.replace("\r", ""));
+                    window.put(line);
                 }
             } catch (IOException | InterruptedException ignored) {
                 // the channel was closed
