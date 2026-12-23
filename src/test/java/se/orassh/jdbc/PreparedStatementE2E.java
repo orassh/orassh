@@ -407,7 +407,8 @@ class PreparedStatementE2E {
 
     @Test
     void longTextWithManyLineBreaksComesBackUnchanged() throws Exception {
-        String value = "line\n".repeat(2000);
+        // 3500 characters: Oracle limits a text value to 4000 bytes, however it is written.
+        String value = "line\n".repeat(700);
         assertEquals(value, echo(value));
     }
 
