@@ -42,6 +42,16 @@ class DriverPropertyInfoTest {
     }
 
     @Test
+    void neverReturnsTheValueOfSecretProperties() throws SQLException {
+        Properties p = login();
+        p.setProperty("ssh.password", "hunter2");
+        p.setProperty("ssh.keyPassphrase", "correct horse");
+        Map<String, DriverPropertyInfo> infos = byName(new Driver().getPropertyInfo(URL, p));
+        assertNull(infos.get("ssh.password").value);
+        assertNull(infos.get("ssh.keyPassphrase").value);
+    }
+
+    @Test
     void describesExactlyTheAcceptedPropertiesWithoutUserAndPassword() throws SQLException {
         DriverPropertyInfo[] infos = new Driver().getPropertyInfo(URL, new Properties());
         List<String> names = new ArrayList<>(byName(infos).keySet());
