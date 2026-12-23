@@ -30,6 +30,8 @@ final class SqlplusSession implements AutoCloseable {
     private final JschLineChannel channel;
     private final Semaphore gate = new Semaphore(1, true);
     private final AtomicLong ids = new AtomicLong();
+    /** Unguessable per session, so that data in a result cannot pose as a marker. */
+    private final String nonce = Nonce.next();
     private final Execution.Host host = new Execution.Host() {
         @Override public void statementDone() { gate.release(); }
         @Override public void abandonSession() { close(); }
@@ -92,6 +94,8 @@ final class SqlplusSession implements AutoCloseable {
                 + "sqlblanklines on echo off verify off autocommit on");
         channel.send("alter session set nls_date_format='YYYY-MM-DD HH24:MI:SS' nls_timestamp_format='YYYY-MM-DD HH24:MI:SS.FF9'"
                 + " nls_timestamp_tz_format='YYYY-MM-DD HH24:MI:SS.FF9 TZH:TZM' nls_numeric_characters='.,';");
+        // after the statements above, which end with a semicolon: every statement is sent with "/" from here on
+        channel.send("set sqlterminator off blockterminator off sqlprefix " + SqlText.SQLPREFIX);
         channel.send("prompt " + SqlplusCommand.END_MARKER);
         List<String> out = channel.readUntil(SqlplusCommand.END_MARKER, TimeUnit.MILLISECONDS.toNanos(timeoutMillis));
         if (!out.contains(SqlplusCommand.END_MARKER)) {
@@ -135,7 +139,7 @@ final class SqlplusSession implements AutoCloseable {
             }
             channel.discardPending();
             channel.setWindow(rowsPerFetch(fetchRows) + 2);
-            Execution e = new Execution(ids.incrementAndGet(), channel, host, System::nanoTime, Sleeper.THREAD);
+            Execution e = new Execution(nonce + "_" + ids.incrementAndGet(), channel, host, System::nanoTime, Sleeper.THREAD);
             e.start(text, rowsPerFetch(fetchRows));
             return e;
         } catch (SQLException | RuntimeException e) {
@@ -195,7 +199,7 @@ final class SqlplusSession implements AutoCloseable {
         }
         try {
             channel.discardPending();
-            channel.send("select 'ORASSH_' || 'PING' from dual;");
+            channel.send("select 'ORASSH_' || 'PING' from dual\n/");
             channel.send("prompt " + SqlplusCommand.END_MARKER);
             List<String> out = channel.readUntil(SqlplusCommand.END_MARKER,
                     TimeUnit.MILLISECONDS.toNanos(timeoutMillis));
