@@ -1,0 +1,17 @@
+<idea-plugin>
+    <id>se.orassh.jdbc</id>
+    <name>orassh</name>
+    <vendor url="https://github.com/orassh/orassh">orassh</vendor>
+    <description><![CDATA[
+        JDBC driver for Oracle databases over SSH and sqlplus. Adds <b>orassh</b> to the list of
+        data sources in Database Tools: no jar, class name or URL template to fill in.
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.database</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <database.driversConfig config="config/extra-drivers.xml"/>
+        <database.artifactsConfig config="config/extra-artifacts.xml"/>
+    </extensions>
+</idea-plugin>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<drivers>
+    <driver id="orassh" name="orassh" driver-class="se.orassh.jdbc.Driver" dialect="Oracle">
+        <url-template name="host/service" default="true" template="jdbc:orassh://{host::localhost}[:{port::22}]/{database}"/>
+        <url-template name="host|SID (/ as sysdba)" template="jdbc:orassh://{host::localhost}[:{port::22}]|{database}"/>
+        <url-template name="Default" template="jdbc:orassh://{host::localhost}[:{port::22}]/{database}[?&lt;&amp;,{:identifier}={:param}&gt;]"/>
+        <artifact name="orassh.jdbc" use="true"/>
+        <option name="auto-sync" value="true"/>
+        <jdbc-additional-properties>
+            <property name="ssh.user" value=""/>
+            <property name="ssh.password" value=""/>
+            <property name="ssh.keyFile" value=""/>
+            <property name="ssh.keyPassphrase" value=""/>
+            <property name="ssh.agent" value="yes"/>
+            <property name="ssh.strictHostKey" value="yes"/>
+            <property name="dbType" value="service"/>
+            <property name="sudo" value=""/>
+            <property name="sqlplus.path" value="sqlplus"/>
+        </jdbc-additional-properties>
+    </driver>
+</drivers>
