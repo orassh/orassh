@@ -139,8 +139,7 @@ a terminal (PTY) on the host with echo off, and logs in to the database.
 The database password is sent over the encrypted SSH channel and never
 appears on a command line. `close()` ends `sqlplus` and the SSH session;
 `isValid(timeout)` runs a trivial query and is `false` once the
-connection is lost. Prepared and callable statements are not implemented
-yet.
+connection is lost. Callable statements are not implemented yet.
 
 Failures are `SQLException`s:
 

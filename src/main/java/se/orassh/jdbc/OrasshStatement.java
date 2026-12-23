@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
  * A statement that sends its SQL to {@code sqlplus}. The connection runs one statement at a time:
  * a new one waits until the one before it is read to the end or closed.
  */
-final class OrasshStatement extends UnsupportedStatement {
+class OrasshStatement extends UnsupportedStatement {
 
     private static final Pattern ROWS = Pattern.compile("(?i)(\\d+) rows? (created|updated|deleted|merged|inserted)\\.?");
     private static final ScheduledThreadPoolExecutor TIMER = new ScheduledThreadPoolExecutor(1, r -> {
