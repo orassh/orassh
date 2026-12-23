@@ -63,8 +63,8 @@ final class OrasshStatement extends UnsupportedStatement {
     public ResultSet executeQuery(String sql) throws SQLException {
         checkOpen();
         SqlText text = SqlText.parse(sql);
-        if (text.kind != SqlText.Kind.QUERY) {
-            throw new SQLException("executeQuery needs a SELECT or WITH statement", "07005");
+        if (text.kind != SqlText.Kind.QUERY && text.kind != SqlText.Kind.SHOW) {
+            throw new SQLException("executeQuery needs a SELECT, WITH or SHOW statement", "07005");
         }
         run(text);
         return resultSet;
@@ -80,8 +80,8 @@ final class OrasshStatement extends UnsupportedStatement {
     public long executeLargeUpdate(String sql) throws SQLException {
         checkOpen();
         SqlText text = SqlText.parse(sql);
-        if (text.kind == SqlText.Kind.QUERY) {
-            throw new SQLException("executeUpdate cannot run a query: use executeQuery", "07005");
+        if (text.kind == SqlText.Kind.QUERY || text.kind == SqlText.Kind.SHOW) {
+            throw new SQLException("executeUpdate cannot run a query or SHOW: use executeQuery", "07005");
         }
         run(text);
         return updateCount;
@@ -93,6 +93,45 @@ final class OrasshStatement extends UnsupportedStatement {
         SqlText text = SqlText.parse(sql);
         run(text);
         return resultSet != null;
+    }
+
+    /**
+     * The output of a SHOW command as CSV lines, header first. Output that starts with a CSV
+     * header (every field quoted, like {@code SHOW PDBS} or {@code SHOW PARAMETER}) is kept as it is;
+     * anything else ({@code SHOW USER}, {@code SHOW SGA}) becomes one text column, {@code OUTPUT},
+     * with a row per non-blank line.
+     */
+    static List<String> showRows(List<String> output) {
+        List<String> lines = new ArrayList<>();
+        for (String l : output) {
+            if (!l.trim().isEmpty()) {
+                lines.add(l);
+            }
+        }
+        if (!lines.isEmpty() && isHeader(lines.get(0))) {
+            return lines;
+        }
+        List<String> rows = new ArrayList<>();
+        rows.add("\"OUTPUT\"");
+        for (String l : lines) {
+            String t = l.replaceAll("\\s+$", "");
+            rows.add('"' + t.replace("\"", "\"\"") + '"');
+        }
+        return rows;
+    }
+
+    private static boolean isHeader(String line) {
+        String t = line.trim();
+        if (!t.startsWith("\"") || !CsvRow.isComplete(t)) {
+            return false;
+        }
+        CsvRow row = CsvRow.parse(t);
+        for (int i = 0; i < row.size(); i++) {
+            if (!row.isQuoted(i) || row.get(i) == null || row.get(i).isEmpty()) {
+                return false;
+            }
+        }
+        return row.size() > 0;
     }
 
     private void run(SqlText text) throws SQLException {
@@ -111,7 +150,17 @@ final class OrasshStatement extends UnsupportedStatement {
         boolean handedOver = false;
         try {
             String first = exec.awaitBegin();
-            if (text.kind == SqlText.Kind.QUERY) {
+            if (text.kind == SqlText.Kind.SHOW) {
+                List<String> out = new ArrayList<>();
+                for (String l = first; l != null; l = exec.next()) {
+                    out.add(l);
+                }
+                exec.throwError(out);
+                List<String> rows = showRows(out);
+                exec.replay(rows.subList(1, rows.size()));
+                resultSet = new OrasshResultSet(exec, this, rows.get(0), fetchSize, maxRows, this::done, null);
+                handedOver = true;
+            } else if (text.kind == SqlText.Kind.QUERY) {
                 if (first != null && !first.startsWith("\"")) {
                     List<String> out = new ArrayList<>();
                     for (String l = first; l != null; l = exec.next()) {

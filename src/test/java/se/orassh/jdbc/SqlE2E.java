@@ -54,7 +54,8 @@ class SqlE2E {
         keyFile.toFile().setReadable(true, true);
         String out = env.sysdba("alter session set container=" + SERVICE + ";\n"
                 + "create user " + DB_USER + " identified by \"" + DB_PASSWORD + "\" quota unlimited on users;\n"
-                + "grant create session, create table to " + DB_USER + ";\n");
+                + "grant create session, create table to " + DB_USER + ";\n"
+                + "grant select on sys.v_$parameter to " + DB_USER + ";\n");
         assertFalse(out.contains("ORA-"), "could not create the test user: " + out);
     }
 
@@ -301,10 +302,54 @@ class SqlE2E {
 
     @Test
     void sqlplusCommandsAreRefusedAndNothingIsSent() throws Exception {
-        for (String cmd : new String[]{"host id", "!id", "spool /tmp/x.txt", "exit", "set linesize 10", "show user"}) {
+        for (String cmd : new String[]{"host id", "!id", "spool /tmp/x.txt", "exit", "set linesize 10"}) {
             SQLException e = assertThrows(SQLException.class, () -> update(cmd), cmd);
             assertEquals("42000", e.getSQLState(), cmd);
         }
+        assertEquals("1", one("select 1 from dual"));
+    }
+
+    // ---- SHOW ----------------------------------------------------------------------------------
+
+    @Test
+    void showWithAHeaderGivesItsColumns() throws Exception {
+        try (Statement s = conn.createStatement(); ResultSet rs = s.executeQuery("show parameter open_cursors")) {
+            ResultSetMetaData md = rs.getMetaData();
+            assertEquals(3, md.getColumnCount());
+            assertEquals("NAME", md.getColumnName(1));
+            assertEquals("VALUE", md.getColumnName(3));
+            assertTrue(rs.next());
+            assertEquals("open_cursors", rs.getString("NAME"));
+            assertEquals("integer", rs.getString("TYPE"));
+            assertTrue(Integer.parseInt(rs.getString("VALUE")) > 0);
+            assertFalse(rs.next());
+        }
+        assertEquals(SERVICE, one("show con_name"));
+    }
+
+    @Test
+    void showWithTextGivesOneOutputColumn() throws Exception {
+        try (Statement s = conn.createStatement()) {
+            assertTrue(s.execute("SHOW USER;"));
+            try (ResultSet rs = s.getResultSet()) {
+                assertEquals(1, rs.getMetaData().getColumnCount());
+                assertEquals("OUTPUT", rs.getMetaData().getColumnName(1));
+                assertTrue(rs.next());
+                assertEquals("USER is \"" + DB_USER + "\"", rs.getString(1));
+                assertFalse(rs.next());
+            }
+        }
+        assertEquals("1", one("select 1 from dual"));
+    }
+
+    @Test
+    void showErrorsBecomeExceptions() throws Exception {
+        SQLException unknown = assertThrows(SQLException.class, () -> one("show nonsense"));
+        assertEquals(158, unknown.getErrorCode());
+        SQLException pdbs = assertThrows(SQLException.class, () -> one("show pdbs"));
+        assertEquals(382, pdbs.getErrorCode());
+        assertThrows(SQLException.class, () -> update("show user"));
+        assertThrows(SQLException.class, () -> one("show user\nhost id"));
         assertEquals("1", one("select 1 from dual"));
     }
 

@@ -178,8 +178,15 @@ The Oracle error number is available with `getErrorCode()`.
   `setAutoCommit`. Auto-commit is on by default.
 - **Errors:** an `ORA-` or `SP2-` error becomes an `SQLException` with the
   Oracle number in `getErrorCode()`.
-- **Not allowed:** `sqlplus` commands such as `HOST`, `!`, `SPOOL`, `EXIT`
-  and `SET` throw an `SQLException` and nothing is run. So does a second
+- **SHOW:** the `sqlplus` command `SHOW` (`SHOW PDBS`, `SHOW USER`,
+  `SHOW CON_NAME`, `SHOW PARAMETER name` and the rest) runs through
+  `executeQuery` or `execute` and gives a `ResultSet`. Output with a header,
+  like `SHOW PDBS` or `SHOW PARAMETER`, gives its columns; other output,
+  like `SHOW USER`, gives one text column, `OUTPUT`, with a row per line.
+  It must be on one line. An unknown option or a missing privilege (`SHOW
+  PDBS` needs SYSDBA) is an `SQLException` with the `SP2-` or `ORA-` number.
+- **Not allowed:** other `sqlplus` commands, such as `HOST`, `!`, `SPOOL`, `EXIT`
+  and `SET`, throw an `SQLException` and nothing is run. So does a second
   statement after a semicolon, a line with only `/`, and a line longer than
   4000 characters. PL/SQL blocks, `CREATE PROCEDURE` and similar, and
   `CallableStatement` throw `SQLFeatureNotSupportedException`: they come later.

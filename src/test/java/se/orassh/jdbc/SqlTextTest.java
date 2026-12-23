@@ -49,7 +49,7 @@ class SqlTextTest {
     void sqlplusCommandsAreBlocked() {
         for (String cmd : new String[] {"host ls", "HOST ls", "! ls", "$ dir", "spool out.txt", "exit", "quit",
                 "set linesize 10", "SET SERVEROUTPUT ON", "@script.sql", "start x", "connect a/b", "define x=1",
-                "show user", "describe t", "prompt hi", "column a format a10", "whenever sqlerror exit"}) {
+                "describe t", "prompt hi", "column a format a10", "whenever sqlerror exit"}) {
             SQLException e = assertThrows(SQLException.class, () -> SqlText.parse(cmd), cmd);
             assertEquals(SqlText.SQLSTATE_BLOCKED, e.getSQLState(), cmd);
         }
@@ -105,5 +105,32 @@ class SqlTextTest {
     void aTooLongLineIsRejected() {
         String longLine = "select '" + "x".repeat(SqlText.MAX_LINE) + "' from dual";
         assertThrows(SQLException.class, () -> SqlText.parse(longLine));
+    }
+
+    @Test
+    void showIsLetThroughOnOneLine() throws SQLException {
+        SqlText t = SqlText.parse("  SHOW pdbs; ");
+        assertEquals(SqlText.Kind.SHOW, t.kind);
+        assertEquals("SHOW pdbs", t.sql);
+        assertEquals(SqlText.Kind.SHOW, SqlText.parse("-- what\nshow parameter open_cursors").kind);
+        for (String sql : new String[] {"show user\nhost ls", "show user; host ls", "show user\n/"}) {
+            SQLException e = assertThrows(SQLException.class, () -> SqlText.parse(sql), sql);
+            assertEquals(SqlText.SQLSTATE_BLOCKED, e.getSQLState(), sql);
+        }
+    }
+
+    @Test
+    void showOutputWithAHeaderIsKept() {
+        assertEquals(java.util.List.of("\"CON_ID\",\"CON_NAME\"", "3,\"FREEPDB1\""),
+                OrasshStatement.showRows(java.util.List.of("", "\"CON_ID\",\"CON_NAME\"", "3,\"FREEPDB1\"")));
+    }
+
+    @Test
+    void otherShowOutputBecomesOneTextColumn() {
+        assertEquals(java.util.List.of("\"OUTPUT\"", "\"USER is \"\"SYS\"\"\""),
+                OrasshStatement.showRows(java.util.List.of("USER is \"SYS\"  ", "")));
+        assertEquals(java.util.List.of("\"OUTPUT\"", "\"\"\"Fixed Size\"\",5079792,\"\"bytes\"\"\""),
+                OrasshStatement.showRows(java.util.List.of("\"Fixed Size\",5079792,\"bytes\"")));
+        assertEquals(java.util.List.of("\"OUTPUT\""), OrasshStatement.showRows(java.util.List.of()));
     }
 }
