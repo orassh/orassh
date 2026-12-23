@@ -125,26 +125,26 @@ final class OrasshPreparedStatement extends OrasshStatement implements PreparedS
         java.util.Arrays.fill(literals, null);
     }
 
-    @Override public void setNull(int i, int sqlType) throws SQLException { set(i, SqlParameters.nullLiteral()); }
-    @Override public void setNull(int i, int sqlType, String typeName) throws SQLException { set(i, SqlParameters.nullLiteral()); }
+    @Override public void setNull(int i, int sqlType) throws SQLException { set(i, SqlLiterals.nullLiteral()); }
+    @Override public void setNull(int i, int sqlType, String typeName) throws SQLException { set(i, SqlLiterals.nullLiteral()); }
     @Override public void setBoolean(int i, boolean x) throws SQLException { set(i, x ? "1" : "0"); }
     @Override public void setByte(int i, byte x) throws SQLException { set(i, Byte.toString(x)); }
     @Override public void setShort(int i, short x) throws SQLException { set(i, Short.toString(x)); }
     @Override public void setInt(int i, int x) throws SQLException { set(i, Integer.toString(x)); }
     @Override public void setLong(int i, long x) throws SQLException { set(i, Long.toString(x)); }
-    @Override public void setFloat(int i, float x) throws SQLException { set(i, SqlParameters.number(x)); }
-    @Override public void setDouble(int i, double x) throws SQLException { set(i, SqlParameters.number(x)); }
-    @Override public void setBigDecimal(int i, BigDecimal x) throws SQLException { set(i, x == null ? "NULL" : SqlParameters.number(x)); }
-    @Override public void setString(int i, String x) throws SQLException { set(i, x == null ? "NULL" : SqlParameters.text(x)); }
+    @Override public void setFloat(int i, float x) throws SQLException { set(i, SqlLiterals.number(x)); }
+    @Override public void setDouble(int i, double x) throws SQLException { set(i, SqlLiterals.number(x)); }
+    @Override public void setBigDecimal(int i, BigDecimal x) throws SQLException { set(i, x == null ? "NULL" : SqlLiterals.number(x)); }
+    @Override public void setString(int i, String x) throws SQLException { set(i, x == null ? "NULL" : SqlLiterals.text(x)); }
     @Override public void setNString(int i, String x) throws SQLException { setString(i, x); }
-    @Override public void setDate(int i, Date x) throws SQLException { set(i, x == null ? "NULL" : SqlParameters.date(x)); }
+    @Override public void setDate(int i, Date x) throws SQLException { set(i, x == null ? "NULL" : SqlLiterals.date(x)); }
     @Override public void setDate(int i, Date x, Calendar cal) throws SQLException { setDate(i, x); }
-    @Override public void setTime(int i, Time x) throws SQLException { set(i, x == null ? "NULL" : SqlParameters.time(x)); }
+    @Override public void setTime(int i, Time x) throws SQLException { set(i, x == null ? "NULL" : SqlLiterals.time(x)); }
     @Override public void setTime(int i, Time x, Calendar cal) throws SQLException { setTime(i, x); }
-    @Override public void setTimestamp(int i, Timestamp x) throws SQLException { set(i, x == null ? "NULL" : SqlParameters.timestamp(x)); }
+    @Override public void setTimestamp(int i, Timestamp x) throws SQLException { set(i, x == null ? "NULL" : SqlLiterals.timestamp(x)); }
     @Override public void setTimestamp(int i, Timestamp x, Calendar cal) throws SQLException { setTimestamp(i, x); }
-    @Override public void setObject(int i, Object x) throws SQLException { set(i, SqlParameters.literal(x)); }
-    @Override public void setObject(int i, Object x, int targetSqlType) throws SQLException { set(i, SqlParameters.literal(x, targetSqlType)); }
+    @Override public void setObject(int i, Object x) throws SQLException { set(i, SqlLiterals.literal(x)); }
+    @Override public void setObject(int i, Object x, int targetSqlType) throws SQLException { set(i, SqlLiterals.literal(x, targetSqlType)); }
     @Override public void setObject(int i, Object x, int targetSqlType, int scale) throws SQLException {
         if (x instanceof BigDecimal && scale >= 0) {
             x = ((BigDecimal) x).setScale(scale, java.math.RoundingMode.HALF_UP);

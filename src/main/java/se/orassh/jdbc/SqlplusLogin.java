@@ -1,0 +1,76 @@
+package se.orassh.jdbc;
+
+import java.sql.SQLException;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
+
+/** The login conversation with sqlplus, over any {@link LineChannel}. */
+final class SqlplusLogin {
+
+    private final LineChannel channel;
+    private final LongSupplier nanoClock;
+
+    SqlplusLogin(LineChannel channel, LongSupplier nanoClock) {
+        this.channel = channel;
+        this.nanoClock = nanoClock;
+    }
+
+    /** Checks what can be checked before anything is opened. */
+    static void requireSupported(ConnectionUrl url) throws SQLException {
+        String user = url.user();
+        if (user == null || user.isEmpty()) {
+            throw new SQLException("Database user is missing (use the user property)", SqlStates.AUTH);
+        }
+        if (url.sudo() != null) {
+            throw new SQLException("The sudo property is not supported for login yet", SqlStates.UNREACHABLE);
+        }
+        String password = url.password();
+        if (!url.osAuthentication() && (password == null || password.isEmpty())) {
+            throw new SQLException("Database password is missing (use the password property)", SqlStates.AUTH);
+        }
+    }
+
+    void run(ConnectionUrl url, String connectString, int timeoutMillis) throws SQLException {
+        long deadline = nanoClock.getAsLong() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+        List<String> before = channel.readUntil(SqlplusCommand.TTY_MARKER, remaining(deadline));
+        if (!before.contains(SqlplusCommand.TTY_MARKER)) {
+            throw failedStart(url, before);
+        }
+        // stty is done: the terminal does not echo, so the password is never written back.
+        channel.send("set linesize 32767 pagesize 0 feedback off heading off trimspool on tab off define off sqlprompt \"\"");
+        channel.send("connect " + connectString);
+        channel.send("select '" + SqlplusCommand.READY_MARKER.substring(0, 6) + "' || '"
+                + SqlplusCommand.READY_MARKER.substring(6) + "' from dual;");
+        channel.send("prompt " + SqlplusCommand.END_MARKER);
+        List<String> out = channel.readUntil(SqlplusCommand.END_MARKER, remaining(deadline));
+        if (out.contains(SqlplusCommand.READY_MARKER) && out.contains(SqlplusCommand.END_MARKER)) {
+            return;
+        }
+        if (!out.contains(SqlplusCommand.END_MARKER)) {
+            throw failedStart(url, out);
+        }
+        throw LoginFailures.of(url, out);
+    }
+
+    private long remaining(long deadline) {
+        return deadline - nanoClock.getAsLong();
+    }
+
+    private SQLException failedStart(ConnectionUrl url, List<String> out) {
+        String text = String.join(" ", out).trim();
+        String detail = text.isEmpty() ? "" : ": " + text;
+        int exit = channel.exitStatus();
+        if (exit == 127 || exit == 126 || text.contains("not found") || text.contains("No such file")
+                || text.contains("command not found")) {
+            return new SQLException("sqlplus was not found on " + url.host() + " (looked for "
+                    + url.sqlplusPath() + "); set sqlplus.path or env.ORACLE_HOME / PATH on the host" + detail,
+                    SqlStates.UNREACHABLE);
+        }
+        if (!channel.timedOut()) {
+            return new SQLException("The connection to " + url.host() + " was lost while logging in" + detail,
+                    SqlStates.LOST);
+        }
+        return new SQLException("Timed out waiting for sqlplus on " + url.host() + detail, SqlStates.UNREACHABLE);
+    }
+}
