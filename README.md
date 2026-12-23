@@ -190,6 +190,17 @@ The Oracle error number is available with `getErrorCode()`.
   4000 characters. PL/SQL blocks, `CREATE PROCEDURE` and similar, and
   `CallableStatement` throw `SQLFeatureNotSupportedException`: they come later.
 
+### Prepared statements
+
+`prepareStatement` works like `createStatement`, with `?` parameters. `sqlplus`
+has no bind variables, so the driver puts each parameter into the SQL text as
+a literal: text in quotes with `'` doubled, numbers, `DATE`/`TIMESTAMP`
+literals, or `NULL`. Line breaks and other control characters in a text
+parameter are written as `CHR(n)` joined with `||`, so a parameter never
+reaches `sqlplus` as a line of its own. A line of the SQL longer than 4000
+characters is refused. Streams, LOBs, arrays and refs throw
+`SQLFeatureNotSupportedException`.
+
 ### Fetching in batches
 
 The result is read as it is needed. Each batch is `min(fetchSize, 500)` rows,

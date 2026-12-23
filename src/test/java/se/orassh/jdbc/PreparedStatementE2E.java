@@ -360,13 +360,8 @@ class PreparedStatementE2E {
     }
 
     @Test
-    void textParameterWithAOnlySlashLineIsRefusedAndTheConnectionWorksAfter() throws Exception {
-        try (PreparedStatement ps = conn.prepareStatement("select ? from dual")) {
-            ps.setString(1, "a\n/\nb");
-            SQLException e = assertThrows(SQLException.class, ps::executeQuery);
-            assertEquals("42000", e.getSQLState());
-        }
-        assertEquals("1", one("select 1 from dual"));
+    void textParameterWithAOnlySlashLineComesBackUnchanged() throws Exception {
+        assertEquals("a\n/\nb", echo("a\n/\nb"));
     }
 
     @Test
@@ -376,6 +371,44 @@ class PreparedStatementE2E {
             assertThrows(SQLException.class, ps::executeQuery);
         }
         assertEquals("1", one("select 1 from dual"));
+    }
+
+    // ---- line breaks and control characters in a parameter ----------------------------------------
+
+    private static final String PROOF_FILE = "/tmp/orassh_ps_injected";
+
+    private String echo(String value) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("select ? from dual")) {
+            ps.setString(1, value);
+            try (ResultSet rs = ps.executeQuery()) {
+                assertTrue(rs.next());
+                return rs.getString(1);
+            }
+        }
+    }
+
+    @Test
+    void textThatWouldStartACommandOnAnotherLineComesBackUnchangedAndRunsNothing() throws Exception {
+        env.shell("rm -f " + PROOF_FILE);
+        String cmd = "host touch " + PROOF_FILE;
+        for (String evil : new String[] {"abc;\n" + cmd + "\n", "a\n.\n" + cmd, "a\n#" + cmd, "a\r" + cmd + "\r"}) {
+            assertEquals(evil, echo(evil));
+        }
+        String found = env.shell("test -e " + PROOF_FILE + " && echo CREATED || echo absent").trim();
+        assertEquals("absent", found, "a parameter made sqlplus run a command on the server");
+    }
+
+    @Test
+    void textWithLineBreaksComesBackUnchanged() throws Exception {
+        for (String value : new String[] {"a\nb", "a\r\nb", "\n", "x\n\ny\n", "tab\there"}) {
+            assertEquals(value, echo(value));
+        }
+    }
+
+    @Test
+    void longTextWithManyLineBreaksComesBackUnchanged() throws Exception {
+        String value = "line\n".repeat(2000);
+        assertEquals(value, echo(value));
     }
 
     // ---- errors ---------------------------------------------------------------------------------
