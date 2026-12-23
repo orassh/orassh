@@ -100,7 +100,19 @@ class AgentLoginE2E {
     }
 
     /** The result of one login attempt in a child JVM. */
-    private record Result(boolean ok, String text) {}
+    private static final class Result {
+        private final boolean ok;
+        private final String text;
+
+        Result(boolean ok, String text) {
+            this.ok = ok;
+            this.text = text;
+        }
+
+        boolean ok() { return ok; }
+
+        String text() { return text; }
+    }
 
     private static Result login(String socket, String keyFileProperty, String agentProperty) throws Exception {
         String url = "jdbc:orassh://" + env.user + "@" + env.sshHost + ":" + env.sshPort + "/" + SERVICE;
