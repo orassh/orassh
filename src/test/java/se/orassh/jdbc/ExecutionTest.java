@@ -27,7 +27,7 @@ class ExecutionTest {
     };
 
     private Execution execution() {
-        return new Execution(7, channel, host, () -> 0L, sleeps::add);
+        return new Execution("7", channel, host, () -> 0L, sleeps::add);
     }
 
     private Execution started() throws SQLException {
@@ -182,5 +182,18 @@ class ExecutionTest {
     @Test
     void nothingIsFinishedUntilTheEndComes() throws Exception {
         assertFalse(started().isFinished());
+    }
+
+    @Test
+    void dataLinesThatLookLikeMarkersWithoutTheNonceComeBackUnchanged() throws Exception {
+        Execution e = new Execution("abc123_7", channel, host, () -> 0L, sleeps::add);
+        channel.incoming("ORASSH_BEGIN_abc123_7", "\"A\"", "ORASSH_END_7", "ORASSH_END_1", "ORASSH_CANCEL_abc123_6",
+                "ORASSH_END_abc123_7");
+        e.start(SqlText.parse("select 1 from dual"), 500);
+        assertEquals("\"A\"", e.awaitBegin());
+        assertEquals("ORASSH_END_7", e.next());
+        assertEquals("ORASSH_END_1", e.next());
+        assertNull(e.next()); // the stale marker of the same session is skipped, the real end ends it
+        assertTrue(e.isFinished());
     }
 }
