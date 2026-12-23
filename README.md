@@ -107,6 +107,7 @@ both places, the `Properties` value wins. Unknown properties are rejected
 | `ssh.password` | SSH password | none |
 | `ssh.keyFile` | Path to the private key | `~/.ssh/id_ed25519`, then `~/.ssh/id_rsa`, if present |
 | `ssh.keyPassphrase` | Passphrase of the key | none |
+| `ssh.agent` | `yes`: also offer the keys in the ssh-agent at `SSH_AUTH_SOCK` (before the default key files, after `ssh.keyFile`; needs Java 16 or later); `no`: only key files and password | `yes` |
 | `ssh.strictHostKey` | `yes`: the host must be in `~/.ssh/known_hosts`; `no`: accept any host key | `yes` |
 | `dbType` | `service` or `tns` | `service` |
 | `sudo` | User that `oraenv` and `sqlplus` run as | none |
@@ -255,7 +256,7 @@ IntelliJ IDEA / DataGrip:
    - *Host* = the SSH host, *Port* = the SSH port (22).
    - *User* and *Password* = the **database** user and password (properties `user`, `password`).
    - *Database* = the service name (default), or a `tnsnames.ora` alias when `dbType=tns`.
-   - Tab *Advanced*: set `ssh.user` (the SSH login) unless the URL has an `sshuser@` part, which this template does not. `ssh.keyFile`, `ssh.password`, `ssh.keyPassphrase`, `ssh.strictHostKey`, `dbType` (`service` or `tns`), `sudo` and the other properties from the [property table](#properties) are optional, with the same names.
+   - Tab *Advanced*: set `ssh.user` (the SSH login) unless the URL has an `sshuser@` part, which this template does not. `ssh.keyFile`, `ssh.password`, `ssh.keyPassphrase`, `ssh.agent`, `ssh.strictHostKey`, `dbType` (`service` or `tns`), `sudo` and the other properties from the [property table](#properties) are optional, with the same names.
 6. *Test Connection*, then the *Schemas* tab: pick which schemas to show.
 
 If neither `sshuser@` in the URL nor `ssh.user` is set, the URL is rejected

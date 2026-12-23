@@ -1,8 +1,13 @@
 package se.orassh.jdbc;
 
+import com.jcraft.jsch.AgentIdentityRepository;
+import com.jcraft.jsch.AgentProxyException;
 import com.jcraft.jsch.ChannelExec;
+import com.jcraft.jsch.Identity;
+import com.jcraft.jsch.IdentityRepository;
 import com.jcraft.jsch.JSch;
 import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.SSHAgentConnector;
 import com.jcraft.jsch.Session;
 
 import java.io.BufferedReader;
@@ -16,6 +21,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Vector;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -132,6 +138,16 @@ final class SqlplusSession implements AutoCloseable {
                     }
                 }
             }
+            if (url.sshAgent()) {
+                IdentityRepository agent = agent();
+                if (agent != null) {
+                    IdentityRepository files = jsch.getIdentityRepository();
+                    // A key file named in ssh.keyFile goes first, so many agent keys cannot use up the server's MaxAuthTries.
+                    jsch.setIdentityRepository(keyFile != null
+                            ? new BothIdentities(files, agent, files)
+                            : new BothIdentities(agent, files, files));
+                }
+            }
             File knownHosts = new File(System.getProperty("user.home"), ".ssh/known_hosts");
             if (knownHosts.isFile()) {
                 jsch.setKnownHosts(knownHosts.getPath());
@@ -154,6 +170,61 @@ final class SqlplusSession implements AutoCloseable {
             throw new SQLException("Could not set up SSH to " + url.host() + ": " + e.getMessage(),
                     SQLSTATE_UNREACHABLE, e);
         }
+    }
+
+    /**
+     * The ssh-agent at {@code SSH_AUTH_SOCK}, or null if there is none or it cannot be reached
+     * (no variable, no socket, or Java older than 16, which lacks Unix domain sockets).
+     */
+    private static IdentityRepository agent() {
+        if (System.getenv("SSH_AUTH_SOCK") == null) {
+            return null;
+        }
+        try {
+            SSHAgentConnector connector = new SSHAgentConnector();
+            return connector.isAvailable() ? new AgentIdentityRepository(connector) : null;
+        } catch (AgentProxyException | RuntimeException | LinkageError e) {
+            return null;
+        }
+    }
+
+    /**
+     * Keys from two repositories, by default the agent's first and then the key files, as OpenSSH
+     * offers them. Keys are only ever added to the key files, never to the agent.
+     */
+    private static final class BothIdentities implements IdentityRepository {
+        private final IdentityRepository first;
+        private final IdentityRepository second;
+        private final IdentityRepository files;
+
+        BothIdentities(IdentityRepository first, IdentityRepository second, IdentityRepository files) {
+            this.first = first;
+            this.second = second;
+            this.files = files;
+        }
+
+        @Override public String getName() { return "ssh-agent and key files"; }
+        @Override public int getStatus() { return RUNNING; }
+
+        @Override
+        public Vector<Identity> getIdentities() {
+            Vector<Identity> all = new Vector<>();
+            add(all, first);
+            add(all, second);
+            return all;
+        }
+
+        private static void add(Vector<Identity> all, IdentityRepository repository) {
+            try {
+                all.addAll(repository.getIdentities());
+            } catch (RuntimeException e) {
+                // The agent went away: the other keys still count.
+            }
+        }
+
+        @Override public boolean add(byte[] identity) { return files.add(identity); }
+        @Override public boolean remove(byte[] blob) { return files.remove(blob); }
+        @Override public void removeAll() { files.removeAll(); }
     }
 
     private static void addKey(JSch jsch, String file, String passphrase) throws SQLException {

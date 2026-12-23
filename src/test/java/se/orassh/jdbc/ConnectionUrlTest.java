@@ -271,6 +271,15 @@ class ConnectionUrlTest {
     }
 
     @Test
+    void sshAgentIsOnUnlessTurnedOff() throws SQLException {
+        assertTrue(parse("jdbc:orassh://me@h/X").sshAgent());
+        assertTrue(parse("jdbc:orassh://me@h/X?ssh.agent=yes").sshAgent());
+        assertFalse(parse("jdbc:orassh://me@h/X?ssh.agent=no").sshAgent());
+        assertInvalid("jdbc:orassh://me@h/X?ssh.agent=true",
+                "Invalid orassh URL: ssh.agent must be yes or no, was \"true\"");
+    }
+
+    @Test
     void rejectsBadPercentEncoding() {
         assertInvalid("jdbc:orassh://me@h/X?sqlplus.path=%zz",
                 "Invalid orassh URL: bad percent-encoding in \"%zz\"");

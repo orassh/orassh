@@ -36,7 +36,7 @@ public final class ConnectionUrl {
 
     private static final Set<String> KNOWN = Set.of(
             "user", "password", "ssh.user", "ssh.password", "ssh.keyFile",
-            "ssh.keyPassphrase", "ssh.strictHostKey", "dbType", "sqlplus.path", "sudo");
+            "ssh.keyPassphrase", "ssh.agent", "ssh.strictHostKey", "dbType", "sqlplus.path", "sudo");
 
     private final String host;
     private final int port;
@@ -96,6 +96,8 @@ public final class ConnectionUrl {
     public String sshPassword() { return properties.get("ssh.password"); }
     public String sshKeyFile() { return properties.get("ssh.keyFile"); }
     public String sshKeyPassphrase() { return properties.get("ssh.keyPassphrase"); }
+    /** {@code ssh.agent}: true (default, {@code yes}) to also offer the keys in the ssh-agent at {@code SSH_AUTH_SOCK}. */
+    public boolean sshAgent() { return !"no".equals(properties.get("ssh.agent")); }
     /** {@code ssh.strictHostKey}: {@code yes} (default) or {@code no}. */
     public String sshStrictHostKey() { return properties.getOrDefault("ssh.strictHostKey", "yes"); }
     /** Path to sqlplus on the host; {@code sqlplus} (from PATH) by default. */
@@ -244,6 +246,10 @@ public final class ConnectionUrl {
             }
         }
 
+        String agent = properties.get("ssh.agent");
+        if (agent != null && !agent.equals("yes") && !agent.equals("no")) {
+            throw invalid("ssh.agent must be yes or no, was \"" + agent + "\"");
+        }
         String strict = properties.get("ssh.strictHostKey");
         if (strict != null && !strict.equals("yes") && !strict.equals("no")) {
             throw invalid("ssh.strictHostKey must be yes or no, was \"" + strict + "\"");
