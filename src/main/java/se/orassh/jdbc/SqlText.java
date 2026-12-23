@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
  */
 final class SqlText {
 
-    enum Kind { QUERY, UPDATE, TRANSACTION, DDL }
+    enum Kind { QUERY, UPDATE, TRANSACTION, DDL, SHOW }
 
     /** The terminal takes at most 4095 characters on a line. */
     static final int MAX_LINE = 4000;
@@ -67,6 +67,9 @@ final class SqlText {
             case "purge":
                 kind = Kind.DDL;
                 break;
+            case "show":
+                kind = Kind.SHOW;
+                break;
             case "begin":
             case "declare":
             case "call":
@@ -83,7 +86,15 @@ final class SqlText {
                     "PL/SQL units (procedures, functions, packages, triggers, types) are not supported yet",
                     SQLSTATE_UNSUPPORTED);
         }
-        return new SqlText(kind, stripTail(input));
+        String sql = stripTail(input);
+        if (kind == Kind.SHOW) {
+            sql = withoutLeadingComments(sql);
+        }
+        if (kind == Kind.SHOW && sql.indexOf('\n') >= 0) {
+            // sqlplus reads a SHOW command as one line: a second line would be a command of its own
+            throw new SQLException("SHOW must be on one line", SQLSTATE_BLOCKED);
+        }
+        return new SqlText(kind, sql);
     }
 
     private static String withoutLeadingComments(String s) {
