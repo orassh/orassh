@@ -27,65 +27,65 @@ class SqlplusSessionTest {
     @Test
     void connectStringForEachDbType() throws Exception {
         assertEquals("scott/\"tiger\"@//localhost/PDB1",
-                SqlplusSession.connectString(url("jdbc:orassh://o@h/PDB1"), "scott", "tiger"));
+                SqlplusCommand.connectString(url("jdbc:orassh://o@h/PDB1"), "scott", "tiger"));
         assertEquals("scott/\"tiger\"@alias",
-                SqlplusSession.connectString(url("jdbc:orassh://o@h/alias?dbType=tns"), "scott", "tiger"));
+                SqlplusCommand.connectString(url("jdbc:orassh://o@h/alias?dbType=tns"), "scott", "tiger"));
         assertEquals("sys/\"tiger\"@//localhost/PDB1 as sysdba",
-                SqlplusSession.connectString(url("jdbc:orassh://o@h|ORCL/PDB1", "user", "sys as sysdba"), "sys", "tiger"));
+                SqlplusCommand.connectString(url("jdbc:orassh://o@h|ORCL/PDB1", "user", "sys as sysdba"), "sys", "tiger"));
         assertEquals("/ as sysdba",
-                SqlplusSession.connectString(url("jdbc:orassh://o@h|ORCL", "user", "/ as sysdba"), "/", ""));
+                SqlplusCommand.connectString(url("jdbc:orassh://o@h|ORCL", "user", "/ as sysdba"), "/", ""));
     }
 
     @Test
     void sidIsExportedAsOracleSid() throws Exception {
         assertEquals("stty -echo; export ORACLE_SID='ORCL'; echo ORASSH_TTY; exec 'sqlplus' -L -S /nolog",
-                SqlplusSession.remoteCommand(url("jdbc:orassh://o@h|ORCL/PDB1")));
+                SqlplusCommand.remoteCommand(url("jdbc:orassh://o@h|ORCL/PDB1")));
     }
 
     @Test
     void connectStringRejectsInjection() throws Exception {
         ConnectionUrl u = url("jdbc:orassh://o@h/PDB1");
-        assertThrows(SQLException.class, () -> SqlplusSession.connectString(u, "scott", "a\"b"));
-        assertThrows(SQLException.class, () -> SqlplusSession.connectString(u, "scott", "a\nhost rm"));
-        assertThrows(SQLException.class, () -> SqlplusSession.connectString(u, "sc ott", "x"));
+        assertThrows(SQLException.class, () -> SqlplusCommand.connectString(u, "scott", "a\"b"));
+        assertThrows(SQLException.class, () -> SqlplusCommand.connectString(u, "scott", "a\nhost rm"));
+        assertThrows(SQLException.class, () -> SqlplusCommand.connectString(u, "sc ott", "x"));
         assertThrows(SQLException.class,
-                () -> SqlplusSession.connectString(url("jdbc:orassh://o@h/X%0Ahost"), "scott", "x"));
+                () -> SqlplusCommand.connectString(url("jdbc:orassh://o@h/X%0Ahost"), "scott", "x"));
     }
 
     @Test
     void remoteCommandQuotesEnvironmentAndPath() throws Exception {
-        String c = SqlplusSession.remoteCommand(url("jdbc:orassh://o@h/X",
+        String c = SqlplusCommand.remoteCommand(url("jdbc:orassh://o@h/X",
                 "env.ORACLE_HOME", "/opt/o'x", "sqlplus.path", "/opt/o x/bin/sqlplus"));
         assertEquals("stty -echo; export ORACLE_HOME='/opt/o'\\''x'; echo ORASSH_TTY; "
                 + "exec '/opt/o x/bin/sqlplus' -L -S /nolog", c);
-        assertThrows(SQLException.class, () -> SqlplusSession.remoteCommand(url("jdbc:orassh://o@h/X", "env.A B", "1")));
+        assertThrows(SQLException.class, () -> SqlplusCommand.remoteCommand(url("jdbc:orassh://o@h/X", "env.A B", "1")));
     }
 
     @Test
     void loginFailuresGetSqlStateAndOracleCode() throws Exception {
         ConnectionUrl u = url("jdbc:orassh://o@h/X", "user", "scott");
-        SQLException bad = SqlplusSession.loginFailure(u, List.of("ERROR:", "ORA-01017: invalid username/password; logon denied"));
+        SQLException bad = LoginFailures.of(u, List.of("ERROR:", "ORA-01017: invalid username/password; logon denied"));
         assertEquals("28000", bad.getSQLState());
         assertEquals(1017, bad.getErrorCode());
         assertTrue(bad.getMessage().contains("scott"));
 
-        SQLException down = SqlplusSession.loginFailure(u, List.of("ERROR:", "ORA-12541: TNS:no listener"));
+        SQLException down = LoginFailures.of(u, List.of("ERROR:", "ORA-12541: TNS:no listener"));
         assertEquals("08001", down.getSQLState());
-        assertEquals("08001", SqlplusSession.loginFailure(u, List.of("ORA-01034: ORACLE not available")).getSQLState());
-        assertEquals("08004", SqlplusSession.loginFailure(u, List.of("ORA-99999: other")).getSQLState());
-        assertEquals("08004", SqlplusSession.loginFailure(u, List.of("something odd")).getSQLState());
+        assertEquals("08001", LoginFailures.of(u, List.of("ORA-01034: ORACLE not available")).getSQLState());
+        assertEquals("08004", LoginFailures.of(u, List.of("ORA-99999: other")).getSQLState());
+        assertEquals("08004", LoginFailures.of(u, List.of("something odd")).getSQLState());
     }
 
     @Test
     void sshFailuresSayWhetherHostOrLoginIsWrong() throws Exception {
         ConnectionUrl u = url("jdbc:orassh://o@h:2222/X");
-        SQLException auth = SqlplusSession.ssh(u, new JSchException("Auth fail for methods 'publickey'"));
+        SQLException auth = SshConnector.failure(u, new JSchException("Auth fail for methods 'publickey'"));
         assertEquals("28000", auth.getSQLState());
         assertTrue(auth.getMessage().contains("h:2222"));
-        SQLException unreachable = SqlplusSession.ssh(u, new JSchException("java.net.UnknownHostException: h"));
+        SQLException unreachable = SshConnector.failure(u, new JSchException("java.net.UnknownHostException: h"));
         assertEquals("08001", unreachable.getSQLState());
         assertTrue(unreachable.getMessage().contains("Cannot reach h:2222"));
-        assertTrue(SqlplusSession.ssh(u, new JSchException("HostKey has been changed")).getMessage()
+        assertTrue(SshConnector.failure(u, new JSchException("HostKey has been changed")).getMessage()
                 .contains("ssh.strictHostKey"));
     }
 
