@@ -37,7 +37,7 @@ final class OrasshDatabaseMetaData implements DatabaseMetaData {
 
     /** A string as an SQL literal. */
     static String literal(String s) {
-        return ColumnLookup.literal(s);
+        return CatalogLiteral.of(s);
     }
 
     /** {@code column LIKE 'pattern' ESCAPE '\'}, or an empty string when the pattern is null (all). */
