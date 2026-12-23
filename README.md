@@ -9,7 +9,20 @@ to the database listener is needed.
 
 ## Status
 
-Early development. There is no usable release yet.
+Early development. Version 0.1 is the first release: a standalone jar
+you add to a database client (see [Download](#download)).
+
+## Download
+
+Each release has one file, `orassh-<version>.jar`, with the driver and
+its SSH library inside. It needs Java 11 or later and nothing else.
+Download it from the [Releases](https://github.com/orassh/orassh/releases)
+page, or with `curl`:
+
+    curl -LO https://github.com/orassh/orassh/releases/download/v0.1.0/orassh-0.1.0.jar
+
+Then add it to your database client as described in
+[Using orassh in a database client](#using-orassh-in-a-database-client).
 
 ## How it works
 
@@ -127,8 +140,7 @@ a terminal (PTY) on the host with echo off, and logs in to the database.
 The database password is sent over the encrypted SSH channel and never
 appears on a command line. `close()` ends `sqlplus` and the SSH session;
 `isValid(timeout)` runs a trivial query and is `false` once the
-connection is lost. Prepared and callable statements are not implemented
-yet.
+connection is lost. Callable statements are not implemented yet.
 
 Failures are `SQLException`s:
 
@@ -242,7 +254,9 @@ throws `SQLException` with SQLState `S1002` and the text
 
 ## Using orassh in a database client
 
-Build the standalone jar with `./mvnw package`: `target/orassh-<version>.jar`
+Download `orassh-<version>.jar` from the [Releases](https://github.com/orassh/orassh/releases)
+page (for example `https://github.com/orassh/orassh/releases/download/v0.1.0/orassh-0.1.0.jar`),
+or build it with `./mvnw package`: `target/orassh-<version>.jar`
 holds the driver and its one dependency.
 
 IntelliJ IDEA / DataGrip:
