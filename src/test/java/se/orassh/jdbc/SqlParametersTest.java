@@ -119,6 +119,123 @@ class SqlParametersTest {
     }
 
     @Test
+    void targetTypeText() throws Exception {
+        for (int type : new int[] {Types.CHAR, Types.VARCHAR, Types.LONGVARCHAR, Types.NCHAR, Types.NVARCHAR,
+                Types.LONGNVARCHAR}) {
+            assertEquals("'it''s'", SqlParameters.literal("it's", type));
+            assertEquals("'12'", SqlParameters.literal(12, type));
+        }
+    }
+
+    @Test
+    void targetTypeWholeAndDecimalNumbers() throws Exception {
+        for (int type : new int[] {Types.TINYINT, Types.SMALLINT, Types.INTEGER, Types.BIGINT, Types.DECIMAL,
+                Types.NUMERIC}) {
+            assertEquals("7", SqlParameters.literal(7, type));
+            assertEquals("1.5", SqlParameters.literal(1.5d, type));
+            assertEquals("1", SqlParameters.literal(true, type));
+            assertEquals("0", SqlParameters.literal(false, type));
+            assertEquals("12.50", SqlParameters.literal(" 12.50 ", type));
+            assertEquals("1000", SqlParameters.literal("1E+3", type));
+            assertThrows(SQLException.class, () -> SqlParameters.literal("abc", type));
+            assertThrows(SQLException.class, () -> SqlParameters.literal(new Object(), type));
+        }
+    }
+
+    @Test
+    void targetTypeFloatingPointNumbers() throws Exception {
+        for (int type : new int[] {Types.REAL, Types.FLOAT, Types.DOUBLE}) {
+            assertEquals("7", SqlParameters.literal(7, type));
+            assertEquals("2.5", SqlParameters.literal(2.5f, type));
+            assertEquals("1.5", SqlParameters.literal(" 1.5 ", type));
+            assertEquals("22003", assertThrows(SQLException.class, () -> SqlParameters.literal("NaN", type))
+                    .getSQLState());
+            assertEquals("22018", assertThrows(SQLException.class, () -> SqlParameters.literal("abc", type))
+                    .getSQLState());
+        }
+    }
+
+    @Test
+    void targetTypeBoolean() throws Exception {
+        for (int type : new int[] {Types.BIT, Types.BOOLEAN}) {
+            assertEquals("1", SqlParameters.literal(true, type));
+            assertEquals("0", SqlParameters.literal(false, type));
+            assertEquals("1", SqlParameters.literal(2, type));
+            assertEquals("0", SqlParameters.literal(0, type));
+            assertEquals("1", SqlParameters.literal(" TRUE ", type));
+            assertEquals("1", SqlParameters.literal("1", type));
+            assertEquals("0", SqlParameters.literal("no", type));
+        }
+    }
+
+    @Test
+    void targetTypeDate() throws Exception {
+        assertEquals("DATE '2020-01-02'", SqlParameters.literal(" 2020-01-02 ", Types.DATE));
+        assertEquals("DATE '2020-01-02'", SqlParameters.literal(java.sql.Date.valueOf("2020-01-02"), Types.DATE));
+        assertEquals("DATE '2020-01-02'", SqlParameters.literal(java.time.LocalDate.of(2020, 1, 2), Types.DATE));
+        assertEquals("DATE '2020-01-02'",
+                SqlParameters.literal(java.sql.Timestamp.valueOf("2020-01-02 03:04:05"), Types.DATE));
+        assertEquals("22018", assertThrows(SQLException.class, () -> SqlParameters.literal("x", Types.DATE))
+                .getSQLState());
+        assertThrows(SQLFeatureNotSupportedException.class, () -> SqlParameters.literal(new Object(), Types.DATE));
+    }
+
+    @Test
+    void targetTypeTime() throws Exception {
+        assertEquals("TIMESTAMP '1970-01-01 07:08:09.0'", SqlParameters.literal(" 07:08:09 ", Types.TIME));
+        assertEquals("TIMESTAMP '1970-01-01 07:08:09.0'",
+                SqlParameters.literal(java.sql.Time.valueOf("07:08:09"), Types.TIME));
+        assertEquals("TIMESTAMP '1970-01-01 07:08:09.0'",
+                SqlParameters.literal(java.time.LocalTime.of(7, 8, 9), Types.TIME));
+        assertEquals("22018", assertThrows(SQLException.class, () -> SqlParameters.literal("x", Types.TIME))
+                .getSQLState());
+    }
+
+    @Test
+    void targetTypeTimestamp() throws Exception {
+        assertEquals("TIMESTAMP '2020-01-02 03:04:05.5'", SqlParameters.literal("2020-01-02 03:04:05.5", Types.TIMESTAMP));
+        assertEquals("TIMESTAMP '2020-01-02 03:04:05.0'",
+                SqlParameters.literal(java.sql.Timestamp.valueOf("2020-01-02 03:04:05"), Types.TIMESTAMP));
+        assertEquals("TIMESTAMP '2020-01-02 00:00:00.0'",
+                SqlParameters.literal(java.sql.Date.valueOf("2020-01-02"), Types.TIMESTAMP));
+        assertEquals("TIMESTAMP '2020-01-02 03:04:05.0'",
+                SqlParameters.literal(java.time.LocalDateTime.of(2020, 1, 2, 3, 4, 5), Types.TIMESTAMP));
+        assertEquals("22018", assertThrows(SQLException.class, () -> SqlParameters.literal("x", Types.TIMESTAMP))
+                .getSQLState());
+    }
+
+    @Test
+    void targetTypeNullAndUnsupported() throws Exception {
+        assertEquals("NULL", SqlParameters.literal("x", Types.NULL));
+        assertEquals("NULL", SqlParameters.literal(null, Types.NULL));
+        for (int type : new int[] {Types.BLOB, Types.CLOB, Types.ARRAY, Types.OTHER}) {
+            assertThrows(SQLFeatureNotSupportedException.class, () -> SqlParameters.literal("x", type));
+        }
+    }
+
+    @Test
+    void objectsOfEveryJavaType() throws Exception {
+        assertEquals("'c'", SqlParameters.literal('c'));
+        assertEquals("'sb'", SqlParameters.literal(new StringBuilder("sb")));
+        assertEquals("123456789012345678901234567890",
+                SqlParameters.literal(new java.math.BigInteger("123456789012345678901234567890")));
+        assertEquals("1", SqlParameters.literal((byte) 1));
+        assertEquals("2", SqlParameters.literal((short) 2));
+        assertEquals("1.5", SqlParameters.literal(1.5d));
+        assertEquals("2.5", SqlParameters.literal(2.5f));
+        assertThrows(SQLException.class, () -> SqlParameters.literal(Double.NaN));
+        assertEquals("TIMESTAMP '2020-01-02 03:04:05.0'",
+                SqlParameters.literal(java.sql.Timestamp.valueOf("2020-01-02 03:04:05")));
+        assertEquals("DATE '2020-01-02'", SqlParameters.literal(java.sql.Date.valueOf("2020-01-02")));
+        assertEquals("TIMESTAMP '1970-01-01 07:08:09.0'", SqlParameters.literal(java.sql.Time.valueOf("07:08:09")));
+        assertEquals("TIMESTAMP '2020-01-02 03:04:05.0'",
+                SqlParameters.literal(new java.util.Date(java.sql.Timestamp.valueOf("2020-01-02 03:04:05").getTime())));
+        assertEquals("TIMESTAMP '2020-01-02 03:04:05.0'",
+                SqlParameters.literal(java.time.LocalDateTime.of(2020, 1, 2, 3, 4, 5)));
+        assertEquals("TIMESTAMP '1970-01-01 07:08:09.0'", SqlParameters.literal(java.time.LocalTime.of(7, 8, 9)));
+    }
+
+    @Test
     void unsupportedTypesThrow() {
         assertThrows(SQLFeatureNotSupportedException.class, () -> SqlParameters.literal(new byte[1]));
         assertThrows(SQLFeatureNotSupportedException.class, () -> SqlParameters.literal(new Object()));
