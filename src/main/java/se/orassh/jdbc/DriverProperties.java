@@ -21,8 +21,15 @@ public final class DriverProperties {
         private final String description;
         private final String defaultValue;
         private final List<String> choices;
+        private final boolean secret;
 
         Property(String name, String description, String defaultValue, String... choices) {
+            this(name, description, defaultValue, false, choices);
+        }
+
+        private Property(String name, String description, String defaultValue, boolean secret,
+                String... choices) {
+            this.secret = secret;
             this.name = name;
             this.description = description;
             this.defaultValue = defaultValue;
@@ -36,6 +43,12 @@ public final class DriverProperties {
         public String defaultValue() { return defaultValue; }
         /** The allowed values, or null if any text is allowed. */
         public List<String> choices() { return choices; }
+        /** True if the value is a secret that must never be handed back to a client. */
+        public boolean secret() { return secret; }
+    }
+
+    private static Property secret(String name, String description) {
+        return new Property(name, description, null, true);
     }
 
     /** Prefix of the properties that set environment variables on the host: {@code env.ORACLE_HOME}. */
@@ -44,12 +57,10 @@ public final class DriverProperties {
     private static final List<Property> ALL = Collections.unmodifiableList(Arrays.asList(
             new Property("ssh.user",
                     "SSH user. Not needed when the URL has user@.", null),
-            new Property("ssh.password",
-                    "SSH password.", null),
+            secret("ssh.password", "SSH password."),
             new Property("ssh.keyFile",
                     "Path to the private key file. Default: ~/.ssh/id_ed25519, then ~/.ssh/id_rsa.", null),
-            new Property("ssh.keyPassphrase",
-                    "Passphrase for the private key.", null),
+            secret("ssh.keyPassphrase", "Passphrase for the private key."),
             new Property("ssh.agent",
                     "Offer the keys in ssh-agent first.", "yes", "yes", "no"),
             new Property("ssh.strictHostKey",

@@ -42,7 +42,8 @@ public class Driver implements java.sql.Driver {
                 || !isEmpty(given.getProperty("ssh.user"));
         java.util.List<DriverPropertyInfo> result = new java.util.ArrayList<>();
         for (DriverProperties.Property p : DriverProperties.all()) {
-            String value = given.getProperty(p.name());
+            // A secret is never echoed back: a client may show or log the value.
+            String value = p.secret() ? null : given.getProperty(p.name());
             DriverPropertyInfo i = new DriverPropertyInfo(p.name(), value != null ? value : p.defaultValue());
             i.description = p.description();
             i.required = p.name().equals("ssh.user") && !sshUserKnown;

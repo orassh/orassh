@@ -13,6 +13,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class SqlLiteralsTest {
 
     @Test
+    void textWritesLineBreaksAsChr() {
+        assertEquals("'abc;' || CHR(10) || 'host id'", SqlLiterals.text("abc;\nhost id"));
+        assertEquals("'a' || CHR(13) || 'b'", SqlLiterals.text("a\rb"));
+    }
+
+    @Test
     void textDoublesQuotes() {
         assertEquals("'it''s'", SqlLiterals.text("it's"));
         assertEquals("'''; drop table t; --'", SqlLiterals.text("'; drop table t; --"));
