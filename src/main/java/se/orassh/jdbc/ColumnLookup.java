@@ -45,9 +45,9 @@ final class ColumnLookup {
         if (table == null) {
             return new HashMap<>();
         }
-        String owner = table[0] == null ? "SYS_CONTEXT('USERENV','CURRENT_SCHEMA')" : literal(table[0]);
+        String owner = table[0] == null ? "SYS_CONTEXT('USERENV','CURRENT_SCHEMA')" : CatalogLiteral.of(table[0]);
         String query = "SELECT COLUMN_NAME, DATA_TYPE, DATA_LENGTH, CHAR_LENGTH, DATA_PRECISION, DATA_SCALE, NULLABLE, OWNER"
-                + " FROM ALL_TAB_COLUMNS WHERE OWNER = " + owner + " AND TABLE_NAME = " + literal(table[1]);
+                + " FROM ALL_TAB_COLUMNS WHERE OWNER = " + owner + " AND TABLE_NAME = " + CatalogLiteral.of(table[1]);
         Map<String, ColumnInfo> columns = new HashMap<>();
         try {
             List<String[]> rows = connection.queryRows(query);
@@ -59,10 +59,6 @@ final class ColumnLookup {
             return new HashMap<>(); // no catalog answer: the sizes come from the values
         }
         return columns;
-    }
-
-    static String literal(String s) {
-        return "'" + s.replace("'", "''") + "'";
     }
 
     static Integer intOf(String s) {

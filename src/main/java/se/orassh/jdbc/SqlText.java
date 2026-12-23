@@ -15,6 +15,8 @@ final class SqlText {
 
     /** The terminal takes at most 4095 characters on a line. */
     static final int MAX_LINE = 4000;
+    /** The character that makes sqlplus run a line as a command at once; the driver sets it, and no line may start with it. */
+    static final char SQLPREFIX = '~';
     static final String SQLSTATE_BLOCKED = "42000";
     static final String SQLSTATE_UNSUPPORTED = "0A000";
 
@@ -149,6 +151,7 @@ final class SqlText {
      * else: a second statement after a semicolon, a line with only {@code /}, an unclosed string or comment.
      */
     private static String stripTail(String input) throws SQLException {
+        rejectControlCharacters(input);
         String s = input.replace("\r\n", "\n").replace('\r', '\n');
         int n = s.length();
         int end = -1; // index of the closing semicolon
@@ -183,12 +186,32 @@ final class SqlText {
                 throw new SQLException("A line of SQL is longer than " + MAX_LINE
                         + " characters: break it up with line breaks", SQLSTATE_BLOCKED);
             }
-            if (line.trim().equals("/")) {
-                throw new SQLException("A line with only / is a sqlplus command and cannot be sent", SQLSTATE_BLOCKED);
-            }
+            rejectCommandLine(line);
         }
         String body = end >= 0 ? s.substring(0, end) : s;
         return body.trim();
+    }
+
+    /** sqlplus reads line by line and ignores quotes, so a line inside a string can still be a command. */
+    private static void rejectCommandLine(String line) throws SQLException {
+        String t = line.trim();
+        if (t.equals("/") || t.equals(".")) {
+            throw new SQLException("A line with only " + t + " is a sqlplus command and cannot be sent", SQLSTATE_BLOCKED);
+        }
+        if (!t.isEmpty() && t.charAt(0) == SQLPREFIX) {
+            throw new SQLException("A line cannot start with " + SQLPREFIX + ": sqlplus would run it as a command",
+                    SQLSTATE_BLOCKED);
+        }
+    }
+
+    /** Only tab and line breaks: other control characters (Ctrl-C, Ctrl-D, escape) act on the terminal. */
+    private static void rejectControlCharacters(String s) throws SQLException {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if ((c < 0x20 && c != '\t' && c != '\n' && c != '\r') || c == 0x7f) {
+                throw new SQLException("The SQL has a control character (code " + (int) c + ")", SQLSTATE_BLOCKED);
+            }
+        }
     }
 
     /** Index just after the quote that closes the one at {@code start}; a doubled quote stays inside. */

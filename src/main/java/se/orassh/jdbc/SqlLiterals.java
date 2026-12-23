@@ -11,8 +11,9 @@ import java.time.LocalTime;
 
 /**
  * Turns Java values into SQL literals. {@code sqlplus} has no bind variables, so the driver puts each
- * value into the SQL text as a literal. Every literal is either a quoted string with doubled quotes, a plain
- * number or a {@code DATE}/{@code TIMESTAMP} literal, so a value can never become SQL.
+ * value into the SQL text as a literal. Every literal is either a quoted string with doubled quotes (line
+ * breaks and other control characters written as {@code CHR(n)}, see {@link CatalogLiteral}), a plain number
+ * or a {@code DATE}/{@code TIMESTAMP} literal, so a value can never become SQL.
  */
 final class SqlLiterals {
 
@@ -28,7 +29,7 @@ final class SqlLiterals {
     }
 
     static String text(String s) {
-        return "'" + s.replace("'", "''") + "'";
+        return CatalogLiteral.of(s);
     }
 
     static String number(BigDecimal d) {

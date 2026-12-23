@@ -33,6 +33,17 @@ class DatabaseMetaDataTest {
     }
 
     @Test
+    void patternsWithLineBreaksNeverCarryOne() {
+        String evil = "A\n.\nhost id\r~x";
+        for (String sql : new String[] {OrasshDatabaseMetaData.like("T", evil), OrasshDatabaseMetaData.equal("T", evil),
+                OrasshDatabaseMetaData.literal(evil)}) {
+            assertFalse(sql.indexOf('\n') >= 0 || sql.indexOf('\r') >= 0, sql);
+        }
+        assertEquals(" AND T = 'A' || CHR(10) || '.' || CHR(10) || 'host id' || CHR(13) || '~x'",
+                OrasshDatabaseMetaData.equal("T", evil));
+    }
+
+    @Test
     void oracleTypesMapToJdbcTypes() {
         assertEquals(Types.VARCHAR, OrasshDatabaseMetaData.sqlType("VARCHAR2"));
         assertEquals(Types.NUMERIC, OrasshDatabaseMetaData.sqlType("NUMBER"));
