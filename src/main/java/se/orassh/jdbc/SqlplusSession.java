@@ -521,6 +521,7 @@ final class SqlplusSession implements AutoCloseable {
         private boolean started;
         private volatile boolean timedOut;
         private boolean released;
+        private final ArrayDeque<String> replay = new ArrayDeque<>();
 
         private Execution(long id) {
             this.id = id;
@@ -538,7 +539,8 @@ final class SqlplusSession implements AutoCloseable {
                     b.append("set feedback on\n");
                 }
                 b.append("prompt ").append(begin).append('\n');
-                b.append(text.sql).append("\n/\n");
+                // SHOW is a sqlplus command and runs as it is read; SQL runs with the "/" after it
+                b.append(text.sql).append(text.kind == SqlText.Kind.SHOW ? "\n" : "\n/\n");
                 if (text.kind == SqlText.Kind.UPDATE) {
                     b.append("set feedback off\n");
                 }
@@ -574,8 +576,20 @@ final class SqlplusSession implements AutoCloseable {
             }
         }
 
+        /** Lines that {@link #next()} hands out again, before anything else, once the output is read. */
+        void replay(List<String> lines) {
+            synchronized (this) {
+                replay.addAll(lines);
+            }
+        }
+
         /** The next line of output; {@code null} when the statement has ended. */
         String next() throws SQLException {
+            synchronized (this) {
+                if (!replay.isEmpty()) {
+                    return replay.poll();
+                }
+            }
             while (true) {
                 String line = take();
                 if (line == null) {
