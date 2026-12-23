@@ -117,6 +117,34 @@ class SqlInjectionE2E {
         assertEquals("ok", one("select 'ok' from dual"));
     }
 
+    // ---- the driver's own catalog queries ---------------------------------------------------------
+
+    @Test
+    void metadataPatternsWithLineBreaksRunNoCommand() throws Exception {
+        String evil = "A\n.\nhost touch " + PROOF_FILE + "\n";
+        java.sql.DatabaseMetaData md = conn.getMetaData();
+        for (String text : new String[] {evil, evil.replace("\n", "\r"), evil.replace(".", "~")}) {
+            drain(md.getTables(null, text, text, null));
+            drain(md.getColumns(null, text, text, text));
+            drain(md.getPrimaryKeys(null, text, text));
+            drain(md.getIndexInfo(null, text, text, false, true));
+            drain(md.getSchemas(null, text));
+        }
+        assertEquals("ok", one("select 'ok' from dual"));
+        String found = env.shell("test -e " + PROOF_FILE + " && echo CREATED || echo absent").trim();
+        assertEquals("absent", found, "a metadata pattern made sqlplus run a command on the server");
+    }
+
+    private static void drain(ResultSet rs) throws SQLException {
+        try (ResultSet r = rs) {
+            while (r.next()) {
+                r.getString(1);
+            }
+        } catch (SQLException refused) {
+            // refusing is as good as an empty answer
+        }
+    }
+
     // ---- result data that looks like markers and errors -----------------------------------------
 
     @Test
