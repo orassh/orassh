@@ -31,7 +31,7 @@ final class OrasshStatement extends UnsupportedStatement {
 
     private final OrasshConnection connection;
     private final SqlplusSession session;
-    private volatile SqlplusSession.Execution running;
+    private volatile Execution running;
     private ScheduledFuture<?> timeoutTask;
     private OrasshResultSet resultSet;
     private long updateCount = -1;
@@ -139,7 +139,7 @@ final class OrasshStatement extends UnsupportedStatement {
         updateCount = -1;
         java.util.Map<String, ColumnInfo> columns = lookupColumns && text.kind == SqlText.Kind.QUERY
                 ? ColumnLookup.load(connection, text.sql) : null;
-        SqlplusSession.Execution exec = session.begin(text, fetchSize, queryTimeout * 1000L);
+        Execution exec = session.begin(text, fetchSize, queryTimeout * 1000L);
         running = exec;
         if (queryTimeout > 0) {
             timeoutTask = TIMER.schedule(() -> {
@@ -218,7 +218,7 @@ final class OrasshStatement extends UnsupportedStatement {
     @Override
     public void cancel() throws SQLException {
         checkOpen();
-        SqlplusSession.Execution e = running;
+        Execution e = running;
         if (e != null) {
             e.cancel();
         }
