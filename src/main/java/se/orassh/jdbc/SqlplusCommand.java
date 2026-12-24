@@ -37,7 +37,12 @@ final class SqlplusCommand {
     }
 
     static String remoteCommand(ConnectionUrl url) throws SQLException {
-        StringBuilder c = new StringBuilder("stty -echo; ");
+        String start = startSqlplus(url);
+        return "stty -echo; " + (url.sudo() == null ? start : SudoCommand.wrap(url.sudo(), start));
+    }
+
+    private static String startSqlplus(ConnectionUrl url) throws SQLException {
+        StringBuilder c = new StringBuilder();
         String sid = oracleSid(url);
         if (sid != null) {
             c.append(OraenvScript.source(sid));

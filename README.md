@@ -89,17 +89,32 @@ Examples:
 
 ### sudo
 
-`sudo=oracle` runs `oraenv` and `sqlplus` as that user. The passwords are
-then stacked in the password field, `databasepassword|sudopassword`:
+On a typical Oracle server you log in over SSH with your own account and
+become `oracle` with `sudo`. `sudo=oracle` does that for `oraenv` and
+`sqlplus`, in all three URL forms, for example
+`jdbc:orassh://me@host|SID/servicename?sudo=oracle`. The command is
+`sudo -iu oracle`, so the profile of that user is read, followed by the
+same steps as without `sudo`: `. oraenv` (with a SID), `env.*`, `sqlplus`.
+What the profile prints is not part of the login.
+
+The sudo password and the database password are stacked in the password
+field, `sudopassword|databasepassword`:
 
 | Case | Password field |
 |---|---|
 | Without `sudo` | `tiger` |
-| With `sudo` | `tiger\|sshpassword` |
-| `/ as sysdba` with `sudo` | `\|sshpassword` |
+| With `sudo` | `sudopw\|tiger` |
+| `/ as sysdba` with `sudo` | `sudopw\|` |
+| With `sudo` and no sudo password (`NOPASSWD`) | `\|tiger` |
+| `/ as sysdba` with `sudo` and no sudo password | `\|` or empty |
 
-The field is split only when `sudo` is set, and at the last `|`. The
+The field is split only when `sudo` is set, and at the first `|`. The
 database password may therefore contain `|`, but the sudo password may not.
+
+The sudo password is sent only when `sudo` asks for it (with its own
+prompt, so that it is recognised in any language), with echo off and never
+on a command line. If `sudo` asks again, the password was wrong and the
+login stops: it is not sent a second time.
 
 ### Environment
 
@@ -181,6 +196,10 @@ Failures are `SQLException`s:
 | Wrong SSH key or password | `28000` | `SSH login to host:port as user was rejected` |
 | `sqlplus` not found on the host | `08001` | `sqlplus was not found on host` |
 | `oraenv` not found, or the SID not in `/etc/oratab` | `08001` | `oraenv was not found on host` / `oraenv on host gave no ORACLE_HOME` |
+| Wrong sudo password | `28000` | `The sudo password for user on host was not accepted` |
+| `sudo` asks for a password but none was given | `28000` | `sudo on host asks for a password for user, but none was given` |
+| The SSH user may not run `sudo` as that user | `28000` | `sudo to user on host was refused` |
+| `sudo` not found on the host | `08001` | `sudo was not found on host` |
 | Wrong database user or password, locked account | `28000` | `Database login as user failed: ORA-...` |
 | Database or listener down, unknown service | `08001` | `Database is not available: ORA-...` |
 | Other login error from the database | `08004` | `Database login as user failed: ORA-...` |
@@ -380,7 +399,7 @@ If neither `sshuser@` in the URL nor `ssh.user` is set, the URL is rejected
 (`SQLException`, SQLState `08001`) and *Test Connection* shows the error.
 
 With `sudo` set, the *Password* field holds two passwords,
-`databasepassword|sudopassword`: see [sudo](#sudo).
+`sudopassword|databasepassword`: see [sudo](#sudo).
 
 The client template covers the usual case, a service name. A SID
 (`host|SID/servicename`) and the user `/ as sysdba` (`host|SID`) need a full

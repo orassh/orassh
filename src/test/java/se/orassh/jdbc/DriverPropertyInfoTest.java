@@ -64,7 +64,7 @@ class DriverPropertyInfoTest {
             p.setProperty("ssh.user", "oracle");
             p.setProperty(name, valueFor(byName(infos).get(name)));
             if (name.equals("sudo")) {
-                p.setProperty("password", "secret|sudopw"); // with sudo the password has two parts
+                p.setProperty("password", "sudopw|secret"); // with sudo the password has two parts
             }
             ConnectionUrl.parse("jdbc:orassh://dbhost/FREEPDB1", p);
         }

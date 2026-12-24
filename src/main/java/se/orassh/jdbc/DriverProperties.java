@@ -69,7 +69,7 @@ public final class DriverProperties {
                     "Whether the database name is a service name or a TNS alias.", "service",
                     "service", "tns"),
             new Property("sudo",
-                    "User that oraenv and sqlplus run as.", null),
+                    "User that oraenv and sqlplus run as, with sudo -iu. The password is then \"sudopassword|databasepassword\".", null),
             new Property("sqlplus.path",
                     "Path to sqlplus on the host.", "sqlplus"),
             new Property("log.level",

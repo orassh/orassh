@@ -65,11 +65,38 @@ class DbLoginTest {
     }
 
     @Test
-    void sudoSplitsAtTheLastBar() throws Exception {
-        DbLogin l = DbLogin.of(settings("scott", "a|b|ssh", "oracle"), null, "S", SERVICE);
+    void sudoSplitsAtTheFirstBar() throws Exception {
+        DbLogin l = DbLogin.of(settings("scott", "ssh|a|b", "oracle"), null, "S", SERVICE);
         assertEquals("a|b", l.password);
         assertEquals("ssh", l.sudoPassword);
         assertEquals("oracle", l.sudo);
+    }
+
+    @Test
+    void sudoPasswordFieldForEachCaseOfTheReadme() throws Exception {
+        DbLogin withSudo = DbLogin.of(settings("scott", "sudopw|dbpw", "oracle"), null, "S", SERVICE);
+        assertEquals("sudopw", withSudo.sudoPassword);
+        assertEquals("dbpw", withSudo.password);
+
+        DbLogin noPassword = DbLogin.of(settings("scott", "|dbpw", "oracle"), null, "S", SERVICE);
+        assertNull(noPassword.sudoPassword);
+        assertEquals("dbpw", noPassword.password);
+
+        DbLogin os = DbLogin.of(settings("/ as sysdba", "sudopw|", "oracle"), "ORCL", null, SERVICE);
+        assertEquals("sudopw", os.sudoPassword);
+        assertEquals("", os.password);
+
+        for (String field : new String[] {"|", "", null}) {
+            DbLogin osNoPassword = DbLogin.of(settings("/ as sysdba", field, "oracle"), "ORCL", null, SERVICE);
+            assertNull(osNoPassword.sudoPassword, "field: " + field);
+            assertEquals("", osNoPassword.password);
+        }
+    }
+
+    @Test
+    void sudoPasswordWithALineBreakIsRefused() throws Exception {
+        assertFails("The sudo password must not contain line breaks", settings("scott", "a\nb|c", "oracle"),
+                null, "S", SERVICE);
     }
 
     @Test
@@ -99,7 +126,7 @@ class DbLoginTest {
         assertFails("Missing property: user", settings("  ", "t", null), null, "S", SERVICE);
         assertFails("Missing property: password", settings("scott", null, null), null, "S", SERVICE);
         assertFails("Password must not contain a double quote", settings("scott", "a\"b", null), null, "S", SERVICE);
-        assertFails("With sudo the password must be \"databasepassword|sudopassword\"",
+        assertFails("With sudo the password must be \"sudopassword|databasepassword\"",
                 settings("scott", "tiger", "oracle"), null, "S", SERVICE);
     }
 }

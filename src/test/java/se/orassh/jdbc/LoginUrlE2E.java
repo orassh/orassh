@@ -152,15 +152,4 @@ class LoginUrlE2E {
         SQLException e = failure(url("|" + SID, SERVICE), props("/ as sysdba", null));
         assertEquals("08001", e.getSQLState());
     }
-
-    // ---- sudo ----------------------------------------------------------------------------------
-
-    @Test
-    void sudoIsRefusedClearlyUntilItIsSupported() {
-        Properties p = props(DB_USER, DB_PASSWORD + "|sudo-password");
-        p.setProperty("sudo", "oracle");
-        SQLException e = failure(url("", SERVICE), p);
-        assertEquals("08001", e.getSQLState());
-        assertTrue(e.getMessage().toLowerCase().contains("sudo"), e.getMessage());
-    }
 }

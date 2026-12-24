@@ -131,12 +131,132 @@ class SqlplusLoginTest {
     @Test
     void preconditionsAreCheckedBeforeAnythingIsOpened() throws Exception {
         assertDoesNotThrow(() -> SqlplusLogin.requireSupported(url("scott", "tiger")));
+        assertDoesNotThrow(() -> SqlplusLogin.requireSupported(sudoUrl("sudopw|tiger")));
+    }
+
+    // ---- sudo ----------------------------------------------------------------------------------
+
+    private static ConnectionUrl sudoUrl(String password) throws SQLException {
         Properties p = new Properties();
         p.setProperty("user", "scott");
-        p.setProperty("password", "tiger");
+        p.setProperty("password", password);
         p.setProperty("sudo", "oracle");
-        SQLException sudo = assertThrows(SQLException.class, () -> SqlplusLogin.requireSupported(
-                ConnectionUrl.parse("jdbc:orassh://oracle@dbhost/PDB1", p)));
-        assertEquals("08001", sudo.getSQLState());
+        return ConnectionUrl.parse("jdbc:orassh://me@dbhost/PDB1", p);
+    }
+
+    private static SQLException sudoLoginFails(String password, FakeLineChannel channel) {
+        return assertThrows(SQLException.class, () -> new SqlplusLogin(channel, () -> 0L)
+                .run(sudoUrl(password), CONNECT, 1000));
+    }
+
+    @Test
+    void sudoPasswordIsSentOnlyWhenSudoAsks() throws Exception {
+        FakeLineChannel channel = new FakeLineChannel()
+                .incoming("Last login: yesterday", "ORASSH_SUDO_PASSWORD", "", "ORASSH_SUDO_STARTED", "ORASSH_TTY")
+                .reply("ORASSH_READY", "ORASSH_END");
+
+        new SqlplusLogin(channel, () -> 0L).run(sudoUrl("sudopw|tiger"), CONNECT, 1000);
+
+        assertEquals(java.util.List.of("sudopw\n"), channel.sentRaw);
+        assertTrue(channel.sent.stream().noneMatch(l -> l.contains("sudopw")), "never as a line to sqlplus");
+    }
+
+    @Test
+    void sudoWithoutAQuestionSendsNoPassword() throws Exception {
+        FakeLineChannel channel = new FakeLineChannel()
+                .incoming("ORASSH_SUDO_STARTED", "ORASSH_TTY")
+                .reply("ORASSH_READY", "ORASSH_END");
+
+        new SqlplusLogin(channel, () -> 0L).run(sudoUrl("|tiger"), CONNECT, 1000);
+
+        assertTrue(channel.sentRaw.isEmpty());
+    }
+
+    @Test
+    void whatTheProfilePrintsIsKeptOutOfTheLoginAndLoggedAtDebug() throws Exception {
+        LogTestSupport.ListSink sink = new LogTestSupport.ListSink();
+        FakeLineChannel channel = new FakeLineChannel()
+                .incoming("Welcome to oracle", "ORASSH_SUDO_STARTED", "ORASSH_TTY")
+                .reply("ORASSH_READY", "ORASSH_END");
+
+        ConnectionUrl url = sudoUrl("|tiger");
+        new SqlplusLogin(channel, () -> 0L, LogTestSupport.log(LogLevel.DEBUG, sink, url))
+                .run(url, CONNECT, 1000);
+
+        assertEquals(java.util.List.of("DEBUG [c3f9] Output before ORASSH_TTY: Welcome to oracle"), sink.lines);
+    }
+
+    @Test
+    void wrongSudoPasswordStopsAtTheSecondQuestionWithoutSendingItAgain() {
+        FakeLineChannel channel = new FakeLineChannel()
+                .incoming("ORASSH_SUDO_PASSWORD", "Sorry, try again.", "ORASSH_SUDO_PASSWORD");
+
+        SQLException e = sudoLoginFails("wrong|tiger", channel);
+
+        assertEquals("28000", e.getSQLState());
+        assertEquals("The sudo password for oracle on dbhost was not accepted", e.getMessage());
+        assertEquals(java.util.List.of("wrong\n"), channel.sentRaw);
+    }
+
+    @Test
+    void missingSudoPasswordIsReportedWhenSudoAsks() {
+        FakeLineChannel channel = new FakeLineChannel().incoming("ORASSH_SUDO_PASSWORD");
+
+        SQLException e = sudoLoginFails("|tiger", channel);
+
+        assertEquals("28000", e.getSQLState());
+        assertTrue(e.getMessage().startsWith("sudo on dbhost asks for a password for oracle, but none was given"),
+                e.getMessage());
+        assertTrue(channel.sentRaw.isEmpty());
+    }
+
+    @Test
+    void refusedSudoNamesTheUserAndShowsWhatSudoSaid() {
+        FakeLineChannel channel = new FakeLineChannel()
+                .incoming("ORASSH_SUDO_PASSWORD", "Sorry, user me is not allowed to execute as oracle").thenEof();
+
+        SQLException e = sudoLoginFails("pw|tiger", channel);
+
+        assertEquals("28000", e.getSQLState());
+        assertTrue(e.getMessage().startsWith("sudo to oracle on dbhost was refused"), e.getMessage());
+        assertTrue(e.getMessage().contains("Sorry, user me is not allowed"), e.getMessage());
+    }
+
+    @Test
+    void sudoMissingOnTheServerIsReported() {
+        SQLException e = sudoLoginFails("|tiger", new FakeLineChannel().incoming("ORASSH_NO_SUDO").thenEof());
+        assertEquals("08001", e.getSQLState());
+        assertEquals("sudo was not found on dbhost", e.getMessage());
+    }
+
+    @Test
+    void sqlplusMissingAfterSudoIsStillReportedAsSuch() {
+        FakeLineChannel channel = new FakeLineChannel()
+                .incoming("ORASSH_SUDO_STARTED", "sh: sqlplus: not found").thenEof().exitsWith(127);
+
+        SQLException e = sudoLoginFails("|tiger", channel);
+
+        assertTrue(e.getMessage().startsWith("sqlplus was not found on dbhost"), e.getMessage());
+    }
+
+    @Test
+    void silenceAtTheSudoQuestionIsATimeout() {
+        SQLException e = sudoLoginFails("|tiger", new FakeLineChannel());
+        assertEquals("08001", e.getSQLState());
+        assertTrue(e.getMessage().startsWith("Timed out waiting for sudo"), e.getMessage());
+    }
+
+    @Test
+    void sudoPasswordIsMaskedInTheTraceLog() throws Exception {
+        LogTestSupport.ListSink sink = new LogTestSupport.ListSink();
+        ConnectionUrl url = sudoUrl("sudopw|tiger");
+        FakeLineChannel inner = new FakeLineChannel().incoming("ORASSH_SUDO_PASSWORD", "ORASSH_SUDO_STARTED", "ORASSH_TTY")
+                .reply("ORASSH_READY", "ORASSH_END");
+        LineChannel channel = new LoggingLineChannel(inner, LogTestSupport.log(LogLevel.TRACE, sink, url));
+
+        new SqlplusLogin(channel, () -> 0L).run(url, CONNECT, 1000);
+
+        assertTrue(sink.lines.contains("TRACE [c3f9] > ***"), sink.lines.toString());
+        assertTrue(sink.lines.stream().noneMatch(l -> l.contains("sudopw")), sink.lines.toString());
     }
 }

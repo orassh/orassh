@@ -25,7 +25,7 @@ class LogSecretsTest {
     @Test
     void sudoPasswordIsReplaced() throws Exception {
         LogSecrets secrets = LogSecrets.of(LogTestSupport.url(
-                "sudo", "oracle", "password", "dbpw|sudopw"));
+                "sudo", "oracle", "password", "sudopw|dbpw"));
         assertFalse(secrets.mask("dbpw and sudopw").contains("pw"));
     }
 

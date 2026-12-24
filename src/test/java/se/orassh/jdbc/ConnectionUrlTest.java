@@ -163,10 +163,10 @@ class ConnectionUrlTest {
     }
 
     @Test
-    void splitsSudoPasswordAtTheLastBar() throws Exception {
+    void splitsSudoPasswordAtTheFirstBar() throws Exception {
         Properties p = creds();
         p.setProperty("sudo", "oracle");
-        p.setProperty("password", "ti|ger|sshpw");
+        p.setProperty("password", "sshpw|ti|ger");
         ConnectionUrl u = ConnectionUrl.parse("jdbc:orassh://me@h/X", p);
         assertEquals("oracle", u.sudo());
         assertEquals("ti|ger", u.password());
@@ -178,7 +178,7 @@ class ConnectionUrlTest {
         Properties p = new Properties();
         p.setProperty("user", "/ as sysdba");
         p.setProperty("sudo", "oracle");
-        p.setProperty("password", "|sshpw");
+        p.setProperty("password", "sshpw|");
         ConnectionUrl u = ConnectionUrl.parse("jdbc:orassh://me@h|ORCL", p);
         assertEquals("", u.password());
         assertEquals("sshpw", u.sudoPassword());
@@ -311,7 +311,7 @@ class ConnectionUrlTest {
 
     @Test
     void rejectsSudoWithoutStackedPassword() {
-        String m = "With sudo the password must be \"databasepassword|sudopassword\"";
+        String m = "With sudo the password must be \"sudopassword|databasepassword\"";
         Properties p = creds();
         p.setProperty("sudo", "oracle");
         assertFails(m, () -> ConnectionUrl.parse("jdbc:orassh://me@h/X", p));

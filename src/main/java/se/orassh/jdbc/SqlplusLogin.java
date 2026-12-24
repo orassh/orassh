@@ -28,9 +28,6 @@ final class SqlplusLogin {
         if (user == null || user.isEmpty()) {
             throw new SQLException("Database user is missing (use the user property)", SqlStates.AUTH);
         }
-        if (url.sudo() != null) {
-            throw new SQLException("The sudo property is not supported for login yet", SqlStates.UNREACHABLE);
-        }
         String password = url.password();
         if (!url.osAuthentication() && (password == null || password.isEmpty())) {
             throw new SQLException("Database password is missing (use the password property)", SqlStates.AUTH);
@@ -39,7 +36,7 @@ final class SqlplusLogin {
 
     void run(ConnectionUrl url, String connectString, int timeoutMillis) throws SQLException {
         long deadline = nanoClock.getAsLong() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
-        List<String> before = channel.readUntil(SqlplusCommand.TTY_MARKER, remaining(deadline));
+        List<String> before = readUntilTerminal(url, deadline);
         logOutputBeforeTty(before);
         if (!before.contains(SqlplusCommand.TTY_MARKER)) {
             throw failedStart(url, before);
@@ -58,6 +55,13 @@ final class SqlplusLogin {
             throw failedStart(url, out);
         }
         throw LoginFailures.of(url, out);
+    }
+
+    private List<String> readUntilTerminal(ConnectionUrl url, long deadline) throws SQLException {
+        if (url.sudo() == null) {
+            return channel.readUntil(SqlplusCommand.TTY_MARKER, remaining(deadline));
+        }
+        return new SudoHandshake(channel, url).readUntilTerminal(deadline);
     }
 
     /** What the host printed before sqlplus started, for example from oraenv: the first clue when login fails. */
