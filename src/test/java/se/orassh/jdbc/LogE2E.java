@@ -13,10 +13,15 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.HashSet;
 import java.util.Properties;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** {@code log.level} and {@code log.file} against the test environment. */
@@ -119,5 +124,96 @@ class LogE2E {
             runQuery(c);
         }
         assertFalse(Files.exists(log));
+    }
+
+    @Test
+    void errorLevelWritesAFailingStatementAndNothingElse(@TempDir Path dir) throws Exception {
+        Path log = dir.resolve("orassh.log");
+        try (Connection c = connect(props("log.level", "error", "log.file", log.toString()));
+             Statement s = c.createStatement()) {
+            assertThrows(SQLException.class, () -> s.executeQuery("select * from no_such_table_orassh"));
+        }
+
+        String text = Files.readString(log);
+        assertTrue(text.contains("ERROR ["), text);
+        assertTrue(text.contains("ORA-00942"), text);
+        assertFalse(text.contains("INFO ["), text);
+        assertFalse(text.contains("DEBUG ["), text);
+        assertFalse(text.contains(DB_PASSWORD), "the log holds the password");
+    }
+
+    @Test
+    void aFailedLoginIsLoggedWithoutThePasswordTheUserTried(@TempDir Path dir) throws Exception {
+        Path log = dir.resolve("orassh.log");
+        String wrong = "WrongPw#e2e7";
+        Properties p = props("log.level", "trace", "log.file", log.toString());
+        p.setProperty("password", wrong);
+
+        assertThrows(SQLException.class, () -> connect(p));
+
+        String text = Files.readString(log);
+        assertTrue(text.contains("ERROR ["), text);
+        assertTrue(text.contains("ORA-01017"), text);
+        assertFalse(text.contains(wrong), "the log holds the password");
+        assertFalse(text.contains(DB_PASSWORD), "the log holds the password");
+    }
+
+    @Test
+    void debugWritesTheRowCountAndTimeOfAStatement(@TempDir Path dir) throws Exception {
+        Path log = dir.resolve("orassh.log");
+        try (Connection c = connect(props("log.level", "debug", "log.file", log.toString()))) {
+            runQuery(c);
+        }
+
+        String text = Files.readString(log);
+        assertTrue(text.matches("(?s).*1 row in \\d+ ms.*"), text);
+    }
+
+    @Test
+    void infoDoesNotWriteTheStatementsOrTheShellCommand(@TempDir Path dir) throws Exception {
+        Path log = dir.resolve("orassh.log");
+        try (Connection c = connect(props("log.level", "info", "log.file", log.toString()))) {
+            runQuery(c);
+        }
+
+        String text = Files.readString(log);
+        assertTrue(text.contains("Connected in "), text);
+        assertFalse(text.contains("LOGGED_ROW"), text);
+        assertFalse(text.contains("Shell command: "), text);
+    }
+
+    @Test
+    void twoConnectionsHaveDifferentIdsInTheSameFile(@TempDir Path dir) throws Exception {
+        Path log = dir.resolve("orassh.log");
+        try (Connection a = connect(props("log.level", "info", "log.file", log.toString()));
+             Connection b = connect(props("log.level", "info", "log.file", log.toString()))) {
+            runQuery(a);
+            runQuery(b);
+        }
+
+        Set<String> ids = new HashSet<>();
+        Matcher m = Pattern.compile("INFO \\[([0-9a-f]+)\\]").matcher(Files.readString(log));
+        while (m.find()) {
+            ids.add(m.group(1));
+        }
+        assertEquals(2, ids.size(), ids.toString());
+    }
+
+    @Test
+    void logLevelInTheUrlWorksLikeTheProperty(@TempDir Path dir) throws Exception {
+        Path log = dir.resolve("orassh.log");
+        String url = "jdbc:orassh://" + env.user + "@" + env.sshHost + ":" + env.sshPort + "/" + SERVICE
+                + "?log.level=info&log.file=" + log;
+        try (Connection c = DriverManager.getConnection(url, props())) {
+            runQuery(c);
+        }
+        assertTrue(Files.readString(log).contains("Connected in "));
+    }
+
+    @Test
+    void anUnknownLogLevelFailsTheConnectionWithAClearMessage() {
+        SQLException e = assertThrows(SQLException.class, () -> connect(props("log.level", "verbose")));
+        assertTrue(e.getMessage().contains("log.level"), e.getMessage());
+        assertTrue(e.getMessage().contains("verbose"), e.getMessage());
     }
 }
