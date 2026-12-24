@@ -71,7 +71,7 @@ class LogE2E {
 
     private static Connection connect(Properties p) throws SQLException {
         return DriverManager.getConnection(
-                "jdbc:orassh://" + env.user + "@" + env.sshHost + ":" + env.sshPort + "/" + SERVICE, p);
+                "jdbc:orassh://" + env.user + "@" + env.sshHost + ":" + env.sshPort + "|" + env.sid + "/" + SERVICE, p);
     }
 
     private static void runQuery(Connection c) throws SQLException {
@@ -202,7 +202,7 @@ class LogE2E {
     @Test
     void logLevelInTheUrlWorksLikeTheProperty(@TempDir Path dir) throws Exception {
         Path log = dir.resolve("orassh.log");
-        String url = "jdbc:orassh://" + env.user + "@" + env.sshHost + ":" + env.sshPort + "/" + SERVICE
+        String url = "jdbc:orassh://" + env.user + "@" + env.sshHost + ":" + env.sshPort + "|" + env.sid + "/" + SERVICE
                 + "?log.level=info&log.file=" + log;
         try (Connection c = DriverManager.getConnection(url, props())) {
             runQuery(c);
