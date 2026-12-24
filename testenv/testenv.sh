@@ -3,7 +3,7 @@
 # Used by CI and for local runs alike.
 #
 #   testenv/testenv.sh start        build the image, start the container, wait until the database answers, FREEPDB1 is open and the listener serves it
-#   testenv/testenv.sh authorize    add the public key on stdin to oracle's authorized_keys
+#   testenv/testenv.sh authorize [user]   add the public key on stdin to the user's authorized_keys (default oracle)
 #   testenv/testenv.sh host         print the host sshd is reachable on
 #   testenv/testenv.sh port         print the host port mapped to sshd
 #   testenv/testenv.sh stop         remove the container (safe to run when it is not running)
@@ -43,7 +43,11 @@ case "${1:-}" in
     ;;
   authorize)
     key="$(cat)"
-    printf '%s\n' "$key" | docker exec -i -u oracle "$NAME" bash -c 'cat >> /opt/oracle/.ssh/authorized_keys && chmod 600 /opt/oracle/.ssh/authorized_keys'
+    account="${2:-oracle}"
+    printf '%s\n' "$key" | docker exec -i -u root -e ACCOUNT="$account" "$NAME" bash -c '
+      home="$(getent passwd "$ACCOUNT" | cut -d: -f6)"
+      mkdir -p "$home/.ssh" && cat >> "$home/.ssh/authorized_keys"
+      chown -R "$ACCOUNT": "$home/.ssh" && chmod 700 "$home/.ssh" && chmod 600 "$home/.ssh/authorized_keys"'
     ;;
   host)
     echo "$HOST"
@@ -55,6 +59,6 @@ case "${1:-}" in
     docker rm -f "$NAME" >/dev/null 2>&1 || true
     ;;
   *)
-    echo "usage: $0 start|authorize|host|port|stop" >&2; exit 2
+    echo "usage: $0 start|authorize [user]|host|port|stop" >&2; exit 2
     ;;
 esac

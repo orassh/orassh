@@ -15,6 +15,13 @@ RUN printf 'export NLS_LANG=.AL32UTF8\n' >> /opt/oracle/.bashrc \
  && chmod 700 /opt/oracle/.ssh \
  && sed -i '/^UsePAM/d;/^PasswordAuthentication/d' /etc/ssh/sshd_config \
  && printf '\nPasswordAuthentication no\nPubkeyAuthentication yes\nUsePAM no\n' >> /etc/ssh/sshd_config
+# Accounts for the sudo tests: ordinary users that are not in dba. orassh_sudo may become oracle with a
+# password, orassh_nopw without one, orassh_nosudo not at all. The tests set their passwords (which also
+# unlocks the accounts for sshd) and authorize their keys.
+RUN for u in orassh_sudo orassh_nopw orassh_nosudo; do useradd -m "$u"; done \
+ && printf 'orassh_sudo ALL=(oracle) ALL\norassh_nopw ALL=(oracle) NOPASSWD: ALL\n' > /etc/sudoers.d/orassh \
+ && chmod 440 /etc/sudoers.d/orassh \
+ && visudo -c
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 EXPOSE 22
