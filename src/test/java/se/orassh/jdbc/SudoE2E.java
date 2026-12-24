@@ -106,6 +106,7 @@ class SudoE2E {
                 () -> assertThrows(SQLException.class, () -> DriverManager.getConnection(url, p).close()));
     }
 
+    @Test
     void sidAndServiceWithTheRightSudoPasswordLogInAsOracle() throws Exception {
         try (Connection c = DriverManager.getConnection(url(SUDO_ACCOUNT, "|" + env.sid, SERVICE),
                 props(DB_USER, sudoPassword + "|" + DB_PASSWORD))) {
