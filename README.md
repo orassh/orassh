@@ -47,8 +47,8 @@ from the host; there is no setting for another address.
 - `sshuser` is the SSH login. If it is left out, the `ssh.user` property
   is used; if both are missing the URL is rejected.
 - `|SID` is optional. With it the driver runs `oraenv` for that SID before
-  `sqlplus`. Without it, `sqlplus` must be found anyway (in `PATH` or
-  through `sqlplus.path`).
+  `sqlplus` (see [Environment](#environment)). Without it, `sqlplus` must be
+  found anyway: in `PATH`, through `sqlplus.path` or through `env.ORACLE_HOME`.
 - `/servicename` is what `CONNECT` goes to (`//localhost/servicename`).
   With `dbType=tns` it is an alias in `tnsnames.ora` instead.
 - Values after `=` are URL-encoded (`%40` for `@`).
@@ -103,9 +103,36 @@ database password may therefore contain `|`, but the sudo password may not.
 
 ### Environment
 
-With a SID the driver runs `export ORACLE_SID=SID ORAENV_ASK=NO; . oraenv`
-before `sqlplus`. `env.*` properties are set after that, so they win over
-`oraenv`.
+With a SID the driver runs this on the host, in this order, before anything
+is sent to the database:
+
+1. `export ORACLE_SID=SID ORAENV_ASK=NO; . oraenv </dev/null`. If
+   `env.ORACLE_SID` is set it is used as the SID instead.
+2. The `env.*` properties, so they win over `oraenv`. Examples are
+   `env.ORACLE_HOME`, `env.TNS_ADMIN` and `env.NLS_LANG`.
+3. `sqlplus`.
+
+`oraenv` is looked for in `PATH` and then in `/usr/local/bin`, because a
+non-interactive SSH shell often has neither `ORACLE_HOME` nor
+`/usr/local/bin` set up. Whatever `oraenv` prints is discarded, so it does
+not disturb the login or end up in a result. The SID and the `env.*` values
+are quoted for the shell.
+
+Without a SID (`host/servicename`) `oraenv` is not run: `sqlplus` must be
+in `PATH`, or you set `sqlplus.path` or `env.ORACLE_HOME` (see below).
+
+The login fails with an `SQLException` (SQLState `08001`) that names the
+host and the SID when `oraenv` is not found, when the SID is not in
+`/etc/oratab` or `oraenv` gives no `ORACLE_HOME` with `bin/sqlplus`, and
+when `sqlplus` is still not found. The last message suggests `env.ORACLE_HOME`
+or `sqlplus.path`.
+
+**Hosts without `oraenv`:** leave out the SID and set either
+
+- `env.ORACLE_HOME=/u01/app/oracle/product/19c/dbhome_1`: the driver then
+  puts `$ORACLE_HOME/bin` first in `PATH`, or
+- `sqlplus.path=/u01/app/oracle/product/19c/dbhome_1/bin/sqlplus`, together
+  with `env.ORACLE_HOME`, because `sqlplus` needs it to find its message files.
 
 ### Properties
 
@@ -125,7 +152,7 @@ both places, the `Properties` value wins. Unknown properties are rejected
 | `ssh.strictHostKey` | `yes`: the host must be in `~/.ssh/known_hosts`; `no`: accept any host key | `yes` |
 | `dbType` | `service` or `tns` | `service` |
 | `sudo` | User that `oraenv` and `sqlplus` run as | none |
-| `sqlplus.path` | Path to `sqlplus` on the host | `sqlplus` (from `PATH`) |
+| `sqlplus.path` | Path to `sqlplus` on the host | `sqlplus` (from `PATH`, or `$ORACLE_HOME/bin` when `env.ORACLE_HOME` is set) |
 | `env.<NAME>` | Environment variable, for example `env.ORACLE_HOME`, `env.TNS_ADMIN`, `env.NLS_LANG` | none |
 
 A malformed URL or property set makes `connect` throw an `SQLException`
@@ -151,6 +178,7 @@ Failures are `SQLException`s:
 | Unknown SSH host key | `08001` | `SSH host key for host:port is not trusted` |
 | Wrong SSH key or password | `28000` | `SSH login to host:port as user was rejected` |
 | `sqlplus` not found on the host | `08001` | `sqlplus was not found on host` |
+| `oraenv` not found, or the SID not in `/etc/oratab` | `08001` | `oraenv was not found on host` / `oraenv on host gave no ORACLE_HOME` |
 | Wrong database user or password, locked account | `28000` | `Database login as user failed: ORA-...` |
 | Database or listener down, unknown service | `08001` | `Database is not available: ORA-...` |
 | Other login error from the database | `08004` | `Database login as user failed: ORA-...` |

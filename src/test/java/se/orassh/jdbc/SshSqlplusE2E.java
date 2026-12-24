@@ -25,7 +25,8 @@ class SshSqlplusE2E {
         session.connect(30_000);
         try {
             ChannelExec channel = (ChannelExec) session.openChannel("exec");
-            channel.setCommand("sqlplus -s -L / as sysdba");
+            // The ssh session has neither ORACLE_HOME nor sqlplus in PATH, like on a real server.
+            channel.setCommand("export ORACLE_HOME=" + env.oracleHome + " ORACLE_SID=" + env.sid + "; $ORACLE_HOME/bin/sqlplus -s -L / as sysdba");
             channel.setInputStream(new java.io.ByteArrayInputStream(
                     "set heading off feedback off pagesize 0\nselect 1 from dual;\nexit\n"
                             .getBytes(StandardCharsets.UTF_8)));

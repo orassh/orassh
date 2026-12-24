@@ -22,6 +22,10 @@ final class TestEnvironment {
     final String sshHost;
     final int sshPort;
     final String user = "oracle";
+    /** The SID in /etc/oratab of the container. */
+    final String sid = "FREE";
+    /** Where oraenv finds sqlplus; the ssh sessions have neither ORACLE_HOME nor sqlplus in PATH. */
+    final String oracleHome = "/opt/oracle/product/26ai/dbhomeFree";
     final byte[] privateKey;
 
     private TestEnvironment(String sshHost, int sshPort, byte[] privateKey) {
@@ -73,7 +77,7 @@ final class TestEnvironment {
         return name == null || name.isEmpty() ? "orassh-testenv" : name;
     }
 
-    /** Runs a bash script inside the container as the oracle user (login shell, so ORACLE_HOME is set). */
+    /** Runs a bash script inside the container as the oracle user (login shell; the container environment has ORACLE_HOME and PATH, unlike the ssh sessions). */
     String shell(String script) throws IOException, InterruptedException {
         return docker(null, "exec", "-i", "-u", "oracle", containerName(), "bash", "-lc", script);
     }

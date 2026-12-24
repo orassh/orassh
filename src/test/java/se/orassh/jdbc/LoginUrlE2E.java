@@ -70,6 +70,12 @@ class LoginUrlE2E {
         return p;
     }
 
+    /** Without a SID there is no oraenv: the host needs to be told where sqlplus is. */
+    private static Properties withHome(Properties p) {
+        p.setProperty("env.ORACLE_HOME", env.oracleHome);
+        return p;
+    }
+
     private static SQLException failure(String url, Properties p) {
         return assertThrows(SQLException.class, () -> DriverManager.getConnection(url, p).close());
     }
@@ -79,14 +85,6 @@ class LoginUrlE2E {
     @Test
     void hostWithSidAndServiceLogsIn() throws Exception {
         try (Connection c = DriverManager.getConnection(url("|" + SID, SERVICE), props(DB_USER, DB_PASSWORD))) {
-            assertTrue(c.isValid(20));
-        }
-    }
-
-    @Test
-    void sidDoesNotHaveToMatchTheServiceWhenTheListenerIsUsed() throws Exception {
-        // The SID only sets ORACLE_SID for sqlplus; the login goes through the listener by service name.
-        try (Connection c = DriverManager.getConnection(url("|OTHER", SERVICE), props(DB_USER, DB_PASSWORD))) {
             assertTrue(c.isValid(20));
         }
     }
@@ -108,7 +106,7 @@ class LoginUrlE2E {
 
     @Test
     void sysAsSysdbaLogsIn() throws Exception {
-        try (Connection c = DriverManager.getConnection(url("", SERVICE), props("sys as sysdba", SYS_PASSWORD))) {
+        try (Connection c = DriverManager.getConnection(url("", SERVICE), withHome(props("sys as sysdba", SYS_PASSWORD)))) {
             assertTrue(c.isValid(20));
         }
     }
@@ -123,14 +121,14 @@ class LoginUrlE2E {
 
     @Test
     void sysAsSysdbaWithWrongPasswordGivesSqlState28000() {
-        SQLException e = failure(url("", SERVICE), props("sys as sysdba", "wrong-password"));
+        SQLException e = failure(url("", SERVICE), withHome(props("sys as sysdba", "wrong-password")));
         assertEquals("28000", e.getSQLState());
         assertEquals(1017, e.getErrorCode());
     }
 
     @Test
     void ordinaryUserAsSysdbaIsRefusedByTheDatabase() {
-        SQLException e = failure(url("", SERVICE), props(DB_USER + " as sysdba", DB_PASSWORD));
+        SQLException e = failure(url("", SERVICE), withHome(props(DB_USER + " as sysdba", DB_PASSWORD)));
         assertEquals("28000", e.getSQLState());
     }
 

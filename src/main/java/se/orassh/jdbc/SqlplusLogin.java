@@ -58,13 +58,22 @@ final class SqlplusLogin {
     }
 
     private SQLException failedStart(ConnectionUrl url, List<String> out) {
+        if (out.contains(OraenvScript.NO_ORAENV_MARKER)) {
+            return new SQLException("oraenv was not found on " + url.host() + " (looked in PATH and /usr/local/bin) "
+                    + "for SID " + url.sid() + "; set env.ORACLE_HOME or sqlplus.path", SqlStates.UNREACHABLE);
+        }
+        if (out.contains(OraenvScript.NO_ORACLE_HOME_MARKER)) {
+            return new SQLException("oraenv on " + url.host() + " gave no ORACLE_HOME with bin/sqlplus for SID "
+                    + url.sid() + " (is it in /etc/oratab?); set env.ORACLE_HOME or sqlplus.path",
+                    SqlStates.UNREACHABLE);
+        }
         String text = String.join(" ", out).trim();
         String detail = text.isEmpty() ? "" : ": " + text;
         int exit = channel.exitStatus();
         if (exit == 127 || exit == 126 || text.contains("not found") || text.contains("No such file")
                 || text.contains("command not found")) {
             return new SQLException("sqlplus was not found on " + url.host() + " (looked for "
-                    + url.sqlplusPath() + "); set sqlplus.path or env.ORACLE_HOME / PATH on the host" + detail,
+                    + url.sqlplusPath() + "); set env.ORACLE_HOME or sqlplus.path" + detail,
                     SqlStates.UNREACHABLE);
         }
         if (!channel.timedOut()) {

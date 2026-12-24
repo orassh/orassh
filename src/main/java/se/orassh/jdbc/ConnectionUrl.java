@@ -91,6 +91,8 @@ public final class ConnectionUrl {
     public String sshStrictHostKey() { return sshStrictHostKey; }
     /** Path to sqlplus on the host; {@code sqlplus} (from PATH) by default. */
     public String sqlplusPath() { return properties.getOrDefault("sqlplus.path", "sqlplus"); }
+    /** True if {@code sqlplus.path} is given, so that sqlplus need not come from {@code ORACLE_HOME}. */
+    public boolean hasSqlplusPath() { return properties.containsKey("sqlplus.path"); }
     /** Environment variables from {@code env.<NAME>} properties. */
     public Map<String, String> env() { return env; }
 

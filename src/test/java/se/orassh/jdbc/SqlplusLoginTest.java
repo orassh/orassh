@@ -66,6 +66,34 @@ class SqlplusLoginTest {
         SQLException e = loginFails(new FakeLineChannel().reply("sh: sqlplus: not found").exitsWith(127));
         assertEquals("08001", e.getSQLState());
         assertTrue(e.getMessage().startsWith("sqlplus was not found on dbhost"), e.getMessage());
+        assertTrue(e.getMessage().contains("env.ORACLE_HOME or sqlplus.path"), e.getMessage());
+    }
+
+    @Test
+    void missingOraenvNamesTheServerAndSidAndSuggestsAWayOut() throws Exception {
+        SQLException e = assertThrows(SQLException.class, () -> new SqlplusLogin(
+                new FakeLineChannel().reply("ORASSH_NO_ORAENV").exitsWith(1), () -> 0L)
+                .run(sidUrl(), CONNECT, 1000));
+        assertEquals("08001", e.getSQLState());
+        assertTrue(e.getMessage().startsWith("oraenv was not found on dbhost"), e.getMessage());
+        assertTrue(e.getMessage().contains("ORCL") && e.getMessage().contains("env.ORACLE_HOME"), e.getMessage());
+    }
+
+    @Test
+    void sidWithoutSqlplusInTheHomeNamesTheServerAndSid() throws Exception {
+        SQLException e = assertThrows(SQLException.class, () -> new SqlplusLogin(
+                new FakeLineChannel().reply("ORASSH_NO_ORACLE_HOME").exitsWith(1), () -> 0L)
+                .run(sidUrl(), CONNECT, 1000));
+        assertEquals("08001", e.getSQLState());
+        assertTrue(e.getMessage().contains("dbhost") && e.getMessage().contains("ORCL")
+                && e.getMessage().contains("/etc/oratab"), e.getMessage());
+    }
+
+    private static ConnectionUrl sidUrl() throws SQLException {
+        Properties p = new Properties();
+        p.setProperty("user", "scott");
+        p.setProperty("password", "tiger");
+        return ConnectionUrl.parse("jdbc:orassh://oracle@dbhost|ORCL/PDB1", p);
     }
 
     @Test

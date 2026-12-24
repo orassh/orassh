@@ -75,7 +75,7 @@ class SqlE2E {
         p.setProperty("ssh.keyFile", keyFile.toString());
         p.setProperty("ssh.strictHostKey", "no");
         conn = DriverManager.getConnection(
-                "jdbc:orassh://" + env.user + "@" + env.sshHost + ":" + env.sshPort + "/" + SERVICE, p);
+                "jdbc:orassh://" + env.user + "@" + env.sshHost + ":" + env.sshPort + "|" + env.sid + "/" + SERVICE, p);
     }
 
     @AfterEach
@@ -523,6 +523,6 @@ class SqlE2E {
     }
 
     private static String urlOf(Connection ignored) {
-        return "jdbc:orassh://" + env.user + "@" + env.sshHost + ":" + env.sshPort + "/" + SERVICE;
+        return "jdbc:orassh://" + env.user + "@" + env.sshHost + ":" + env.sshPort + "|" + env.sid + "/" + SERVICE;
     }
 }

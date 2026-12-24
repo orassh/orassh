@@ -38,18 +38,33 @@ final class SqlplusCommand {
 
     static String remoteCommand(ConnectionUrl url) throws SQLException {
         StringBuilder c = new StringBuilder("stty -echo; ");
+        String sid = oracleSid(url);
+        if (sid != null) {
+            c.append(OraenvScript.source(sid));
+        }
+        // After oraenv, so that env.* wins over it.
         for (Map.Entry<String, String> e : url.env().entrySet()) {
             if (!ENV_NAME.matcher(e.getKey()).matches()) {
                 throw new SQLException("Bad environment variable name: env." + e.getKey(), SqlStates.UNREACHABLE);
             }
             c.append("export ").append(e.getKey()).append('=').append(quote(e.getValue())).append("; ");
         }
-        if (url.sid() != null && !url.env().containsKey("ORACLE_SID")) {
-            c.append("export ORACLE_SID=").append(quote(url.sid())).append("; ");
+        if (!url.hasSqlplusPath() && url.env().containsKey("ORACLE_HOME")) {
+            c.append("export PATH=\"$ORACLE_HOME/bin:$PATH\"; ");
+        }
+        if (sid != null && !url.hasSqlplusPath()) {
+            c.append(OraenvScript.requireSqlplusInHome());
         }
         c.append("echo ").append(TTY_MARKER).append("; exec ").append(quote(url.sqlplusPath()))
                 .append(" -L -S /nolog");
         return c.toString();
+    }
+
+    private static String oracleSid(ConnectionUrl url) {
+        if (url.sid() == null) {
+            return null;
+        }
+        return url.env().getOrDefault("ORACLE_SID", url.sid());
     }
 
     static String quote(String s) {
