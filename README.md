@@ -332,6 +332,10 @@ the run, and remove the container when the tests are done, also when a
 test fails. The first run downloads the image (about 1 GB) and takes a
 few minutes. CI runs the same script.
 
+Every build in CI has the standalone jar (`orassh-jar`) and the IntelliJ
+plugin zip (`orassh-intellij-plugin`) as artifacts, so a change can be tried
+before it is released: *Actions → the run → Artifacts*, or `gh run download`.
+
 To start and stop the environment by hand:
 
     testenv/testenv.sh start
