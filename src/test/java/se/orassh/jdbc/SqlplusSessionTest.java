@@ -54,7 +54,8 @@ class SqlplusSessionTest {
         String c = SqlplusCommand.remoteCommand(url("jdbc:orassh://o@h|ORCL/PDB1"));
         assertTrue(c.contains("PATH=\"$PATH:/usr/local/bin\"; ORASSH_ORAENV=$(command -v oraenv"), c);
         assertTrue(c.indexOf("/usr/local/bin") < c.indexOf(". \"$ORASSH_ORAENV\""), c);
-        assertTrue(c.contains(">/dev/null 2>&1; PATH=$ORASSH_PATH;"), c);
+        assertTrue(c.contains(">/dev/null 2>&1; [ -x"), c);
+        assertFalse(c.contains("ORASSH_PATH"), c);
     }
 
     @Test

@@ -15,14 +15,16 @@ final class OraenvScript {
     /**
      * Runs {@code oraenv} for the SID. {@code /usr/local/bin} is on the {@code PATH} while it runs, because
      * {@code oraenv} calls {@code dbhome} there and {@code sudo -i} resets the {@code PATH} without it.
+     * The {@code PATH} is not restored afterwards, because {@code oraenv} adds {@code $ORACLE_HOME/bin} to it
+     * and {@code sqlplus} is found there.
      * Its output is discarded so that it cannot reach the login or a result.
      */
     static String source(String sid) {
         return "export ORACLE_SID=" + SqlplusCommand.quote(sid) + " ORAENV_ASK=NO; "
-                + "ORASSH_PATH=$PATH; PATH=\"$PATH:/usr/local/bin\"; "
+                + "PATH=\"$PATH:/usr/local/bin\"; "
                 + "ORASSH_ORAENV=$(command -v oraenv 2>/dev/null) "
                 + "|| { echo " + NO_ORAENV_MARKER + "; exit 1; }; "
-                + ". \"$ORASSH_ORAENV\" </dev/null >/dev/null 2>&1; PATH=$ORASSH_PATH; ";
+                + ". \"$ORASSH_ORAENV\" </dev/null >/dev/null 2>&1; ";
     }
 
     /** Stops when neither {@code oraenv} nor {@code env.ORACLE_HOME} gave a home with a {@code sqlplus}. */
