@@ -334,4 +334,37 @@ class ConnectionUrlTest {
         assertFalse(ConnectionUrl.accepts("jdbc:ORASSH://h/X"));
         assertTrue(ConnectionUrl.accepts("jdbc:orassh:"));
     }
+
+    @Test
+    void logPropertiesComeFromTheUrlOrProperties() throws SQLException {
+        ConnectionUrl url = ConnectionUrl.parse(
+                "jdbc:orassh://oracle@dbhost/PDB1?log.level=Debug&log.file=%7E/orassh.log", login());
+        assertEquals(LogLevel.DEBUG, url.logLevel());
+        assertEquals("~/orassh.log", url.logFile());
+        Properties p = login();
+        p.setProperty("log.level", "trace");
+        assertEquals(LogLevel.TRACE, ConnectionUrl.parse("jdbc:orassh://oracle@dbhost/PDB1?log.level=info", p).logLevel());
+    }
+
+    @Test
+    void logIsOffAndHasNoFileByDefault() throws SQLException {
+        ConnectionUrl url = ConnectionUrl.parse("jdbc:orassh://oracle@dbhost/PDB1", login());
+        assertEquals(LogLevel.OFF, url.logLevel());
+        assertNull(url.logFile());
+    }
+
+    @Test
+    void unknownLogLevelIsRejected() {
+        SQLException e = assertThrows(SQLException.class,
+                () -> ConnectionUrl.parse("jdbc:orassh://oracle@dbhost/PDB1?log.level=verbose", login()));
+        assertEquals("Invalid value for log.level: \"verbose\". Use off, error, info, debug or trace", e.getMessage());
+        assertEquals("08001", e.getSQLState());
+    }
+
+    private static Properties login() {
+        Properties p = new Properties();
+        p.setProperty("user", "scott");
+        p.setProperty("password", "tiger");
+        return p;
+    }
 }

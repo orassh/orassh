@@ -19,6 +19,12 @@ jobs:
       # Unit tests, then the end-to-end tests against the test environment
       # (testenv/testenv.sh starts Oracle Free + sshd and removes it afterwards).
       - run: ./mvnw -B verify
+      # Only the standalone jar: the glob does not match original-*.jar.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orassh-jar
+          path: target/orassh-*.jar
+          if-no-files-found: error
       - name: Remove the test environment
         if: always()
         run: testenv/testenv.sh stop
@@ -40,3 +46,8 @@ jobs:
       # Builds the zip, tests its contents and runs the IntelliJ plugin verifier.
       - run: ./gradlew --no-daemon test verifyPlugin
         working-directory: intellij
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orassh-intellij-plugin
+          path: intellij/build/distributions/orassh-*.zip
+          if-no-files-found: error
