@@ -35,8 +35,8 @@ jobs:
           cache: maven
       - uses: gradle/actions/setup-gradle@v4
       # The plugin zip holds the standalone jar: build it first, without tests (the build job runs them).
-      # The wrapper downloads Maven from Maven Central, which now and then fails: retry.
-      - run: ./mvnw -B package -DskipTests || ./mvnw -B package -DskipTests || ./mvnw -B package -DskipTests
+      # The wrapper downloads Maven from Maven Central, which now and then fails: retry, with a pause so a short outage can pass.
+      - run: ./mvnw -B package -DskipTests || { sleep 20; ./mvnw -B package -DskipTests; } || { sleep 60; ./mvnw -B package -DskipTests; }
       # Builds the zip, tests its contents and runs the IntelliJ plugin verifier.
       - run: ./gradlew --no-daemon test verifyPlugin
         working-directory: intellij
