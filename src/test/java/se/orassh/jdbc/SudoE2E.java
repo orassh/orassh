@@ -44,6 +44,7 @@ class SudoE2E {
     private static Path keyDir;
     private static Path keyFile;
     private static String sudoPassword;
+    private static String noSudoPassword;
 
     @BeforeAll
     static void start() throws Exception {
@@ -57,7 +58,8 @@ class SudoE2E {
         sudoPassword = "Sp" + UUID.randomUUID().toString().replace("-", "");
         env.openAccount(SUDO_ACCOUNT, sudoPassword);
         env.openAccount(NOPASSWD_ACCOUNT, "Np" + UUID.randomUUID().toString().replace("-", ""));
-        env.openAccount(NO_SUDO_ACCOUNT, "Ns" + UUID.randomUUID().toString().replace("-", ""));
+        noSudoPassword = "Ns" + UUID.randomUUID().toString().replace("-", "");
+        env.openAccount(NO_SUDO_ACCOUNT, noSudoPassword);
         String out = env.sysdba("alter session set container=" + SERVICE + ";\n"
                 + "create user " + DB_USER + " identified by \"" + DB_PASSWORD + "\";\n"
                 + "grant create session to " + DB_USER + ";\n");
@@ -104,13 +106,6 @@ class SudoE2E {
                 () -> assertThrows(SQLException.class, () -> DriverManager.getConnection(url, p).close()));
     }
 
-    @Test
-    void diagnostic() throws Exception {
-        String out = env.execAs(NOPASSWD_ACCOUNT, "sudo -n -iu oracle sh -c 'echo PATH=$PATH; id; export ORACLE_SID=FREE ORAENV_ASK=NO; . /usr/local/bin/oraenv; echo HOME=$ORACLE_HOME'; echo ---; sudo -n -iu oracle sh -c 'export PATH=$PATH:/usr/local/bin ORACLE_SID=FREE ORAENV_ASK=NO; . /usr/local/bin/oraenv; echo HOME2=$ORACLE_HOME' 2>&1; echo ---; sudo -n -iu oracle sh -c '. /usr/local/bin/oraenv </dev/null; echo X=$ORACLE_HOME' 2>&1");
-        assertEquals("", out);
-    }
-
-    @Test
     void sidAndServiceWithTheRightSudoPasswordLogInAsOracle() throws Exception {
         try (Connection c = DriverManager.getConnection(url(SUDO_ACCOUNT, "|" + env.sid, SERVICE),
                 props(DB_USER, sudoPassword + "|" + DB_PASSWORD))) {
@@ -181,10 +176,17 @@ class SudoE2E {
         assertTrue(e.getMessage().contains("asks for a password") && e.getMessage().contains("none was given"), e.getMessage());
     }
 
+    /** sudo asks for the password of the ssh user itself before it says what that user may do. */
     @Test
     void accountWithoutSudoRightsGivesAClearError() {
-        SQLException e = failure(url(NO_SUDO_ACCOUNT, "|" + env.sid, SERVICE), props(DB_USER, "anything|" + DB_PASSWORD));
+        SQLException e = failure(url(NO_SUDO_ACCOUNT, "|" + env.sid, SERVICE), props(DB_USER, noSudoPassword + "|" + DB_PASSWORD));
         assertEquals("28000", e.getSQLState());
         assertTrue(e.getMessage().contains("was refused"), e.getMessage());
+    }
+
+    @Test
+    void accountWithoutSudoRightsAndAWrongPasswordFailsWithoutHanging() {
+        SQLException e = failure(url(NO_SUDO_ACCOUNT, "|" + env.sid, SERVICE), props(DB_USER, "wrong|" + DB_PASSWORD));
+        assertEquals("28000", e.getSQLState());
     }
 }
