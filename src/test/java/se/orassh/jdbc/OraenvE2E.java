@@ -131,6 +131,25 @@ class OraenvE2E {
     }
 
     @Test
+    void envOracleSidReplacesTheSidFromTheUrl() throws Exception {
+        Properties p = props(DB_USER, DB_PASSWORD);
+        p.setProperty("env.ORACLE_SID", env.sid);
+        try (Connection c = DriverManager.getConnection(url("|NOSUCHSID", SERVICE), p)) {
+            assertEquals("1", selectOne(c, "select 1 from dual"));
+        }
+    }
+
+    @Test
+    void textPrintedByOraenvDoesNotReachTheResult() throws Exception {
+        try (Connection c = DriverManager.getConnection(url("|" + env.sid, SERVICE), props(DB_USER, DB_PASSWORD));
+             Statement s = c.createStatement(); ResultSet r = s.executeQuery("select 'x' from dual")) {
+            assertTrue(r.next());
+            assertEquals("x", r.getString(1));
+            assertFalse(r.next(), "oraenv output must not become an extra row");
+        }
+    }
+
+    @Test
     void serviceWithoutSidWorksWithEnvOracleHome() throws Exception {
         Properties p = props(DB_USER, DB_PASSWORD);
         p.setProperty("env.ORACLE_HOME", env.oracleHome);
