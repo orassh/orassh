@@ -10,10 +10,16 @@ final class SqlplusLogin {
 
     private final LineChannel channel;
     private final LongSupplier nanoClock;
+    private final ConnectionLog log;
 
     SqlplusLogin(LineChannel channel, LongSupplier nanoClock) {
+        this(channel, nanoClock, ConnectionLog.OFF);
+    }
+
+    SqlplusLogin(LineChannel channel, LongSupplier nanoClock, ConnectionLog log) {
         this.channel = channel;
         this.nanoClock = nanoClock;
+        this.log = log;
     }
 
     /** Checks what can be checked before anything is opened. */
@@ -34,6 +40,7 @@ final class SqlplusLogin {
     void run(ConnectionUrl url, String connectString, int timeoutMillis) throws SQLException {
         long deadline = nanoClock.getAsLong() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
         List<String> before = channel.readUntil(SqlplusCommand.TTY_MARKER, remaining(deadline));
+        logOutputBeforeTty(before);
         if (!before.contains(SqlplusCommand.TTY_MARKER)) {
             throw failedStart(url, before);
         }
@@ -51,6 +58,15 @@ final class SqlplusLogin {
             throw failedStart(url, out);
         }
         throw LoginFailures.of(url, out);
+    }
+
+    /** What the host printed before sqlplus started, for example from oraenv: the first clue when login fails. */
+    private void logOutputBeforeTty(List<String> before) {
+        List<String> output = new java.util.ArrayList<>(before);
+        output.remove(SqlplusCommand.TTY_MARKER);
+        if (!output.isEmpty()) {
+            log.debug(() -> "Output before " + SqlplusCommand.TTY_MARKER + ": " + String.join("\n", output));
+        }
     }
 
     private long remaining(long deadline) {

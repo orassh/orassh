@@ -16,6 +16,8 @@
             <property name="dbType" value="service"/>
             <property name="sudo" value=""/>
             <property name="sqlplus.path" value="sqlplus"/>
+            <property name="log.level" value="off"/>
+            <property name="log.file" value=""/>
         </jdbc-additional-properties>
     </driver>
 </drivers>

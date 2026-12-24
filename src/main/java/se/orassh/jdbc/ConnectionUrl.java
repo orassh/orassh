@@ -39,6 +39,8 @@ public final class ConnectionUrl {
     private final String sudoPassword;
     private final boolean sshAgent;
     private final String sshStrictHostKey;
+    private final LogLevel logLevel;
+    private final String logFile;
     private final Map<String, String> properties;
     private final Map<String, String> env;
 
@@ -58,6 +60,8 @@ public final class ConnectionUrl {
         this.sudoPassword = login.sudoPassword;
         this.sshAgent = settings.sshAgent();
         this.sshStrictHostKey = settings.sshStrictHostKey();
+        this.logLevel = settings.logLevel();
+        this.logFile = settings.logFile();
         this.properties = Collections.unmodifiableMap(settings.properties);
         this.env = Collections.unmodifiableMap(settings.env);
     }
@@ -89,6 +93,10 @@ public final class ConnectionUrl {
     public boolean sshAgent() { return sshAgent; }
     /** {@code ssh.strictHostKey}: {@code yes} (default) or {@code no}. */
     public String sshStrictHostKey() { return sshStrictHostKey; }
+    /** {@code log.level}: {@code off} by default. */
+    LogLevel logLevel() { return logLevel; }
+    /** {@code log.file} as given (still with a leading {@code ~}), or null. */
+    String logFile() { return logFile; }
     /** Path to sqlplus on the host; {@code sqlplus} (from PATH) by default. */
     public String sqlplusPath() { return properties.getOrDefault("sqlplus.path", "sqlplus"); }
     /** Environment variables from {@code env.<NAME>} properties. */

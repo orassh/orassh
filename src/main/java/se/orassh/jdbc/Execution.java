@@ -42,8 +42,17 @@ final class Execution implements AutoCloseable {
     private boolean started;
     private boolean released;
     private volatile boolean timedOut;
+    private final ConnectionLog log;
+    private long startNanos;
+    private boolean doneLogged;
 
     Execution(String id, LineChannel channel, Host host, LongSupplier nanoClock, Sleeper sleeper) {
+        this(id, channel, host, nanoClock, sleeper, ConnectionLog.OFF);
+    }
+
+    Execution(String id, LineChannel channel, Host host, LongSupplier nanoClock, Sleeper sleeper,
+            ConnectionLog log) {
+        this.log = log;
         this.channel = channel;
         this.host = host;
         this.nanoClock = nanoClock;
@@ -92,6 +101,19 @@ final class Execution implements AutoCloseable {
 
     private synchronized void markStarted() {
         started = true;
+        startNanos = nanoClock.getAsLong();
+    }
+
+    /** Logs how many rows the statement gave or changed and how long it took; only the first call counts. */
+    void logDone(long rows) {
+        synchronized (this) {
+            if (doneLogged) {
+                return;
+            }
+            doneLogged = true;
+        }
+        long millis = TimeUnit.NANOSECONDS.toMillis(nanoClock.getAsLong() - startNanos);
+        log.debug(() -> rows + (rows == 1 ? " row in " : " rows in ") + millis + " ms");
     }
 
     // ---- reading -------------------------------------------------------------------------------
@@ -153,8 +175,11 @@ final class Execution implements AutoCloseable {
         if (line == LineChannel.EOF) {
             finish();
             boolean closed = host.isSessionClosed();
-            throw new SQLException(closed ? "The connection is closed" : "The connection to sqlplus was lost",
+            SQLException lost = new SQLException(
+                    closed ? "The connection is closed" : "The connection to sqlplus was lost",
                     closed ? "08003" : SqlStates.LOST);
+            log.error(lost);
+            throw lost;
         }
         return line;
     }
@@ -164,6 +189,7 @@ final class Execution implements AutoCloseable {
         for (String l : lines) {
             SQLException e = SqlplusSession.errorOf(l, timedOut);
             if (e != null) {
+                log.error(e);
                 throw e;
             }
         }
@@ -184,6 +210,7 @@ final class Execution implements AutoCloseable {
         if (!markCancelSent()) {
             return;
         }
+        log.debug(() -> "Cancel requested");
         try {
             channel.sendRaw("\u0003");
             // The terminal drops what arrives in the same breath as Ctrl-C, and sqlplus then

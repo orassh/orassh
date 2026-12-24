@@ -28,6 +28,9 @@ final class SqlplusSession implements AutoCloseable {
 
     private final Session ssh;
     private final JschLineChannel channel;
+    /** What statements talk to: the channel itself, or the channel with its lines traced. */
+    private final LineChannel lines;
+    private final ConnectionLog log;
     private final Semaphore gate = new Semaphore(1, true);
     private final AtomicLong ids = new AtomicLong();
     /** Unguessable per session, so that data in a result cannot pose as a marker. */
@@ -39,22 +42,29 @@ final class SqlplusSession implements AutoCloseable {
     };
     private volatile boolean closed;
 
-    private SqlplusSession(Session ssh, JschLineChannel channel) {
+    private SqlplusSession(Session ssh, JschLineChannel channel, ConnectionLog log) {
         this.ssh = ssh;
         this.channel = channel;
+        this.log = log;
+        this.lines = log.enabled(LogLevel.TRACE) ? new LoggingLineChannel(channel, log) : channel;
     }
 
     static SqlplusSession open(ConnectionUrl url, int timeoutMillis) throws SQLException {
+        return open(url, timeoutMillis, ConnectionLog.OFF);
+    }
+
+    static SqlplusSession open(ConnectionUrl url, int timeoutMillis, ConnectionLog log) throws SQLException {
         SqlplusLogin.requireSupported(url);
         String connectString = SqlplusCommand.connectString(url, url.user(), url.password());
         String command = SqlplusCommand.remoteCommand(url);
+        log.debug(() -> "Shell command: " + command);
 
-        Session ssh = new SshConnector(System.getProperty("user.home")).open(url, timeoutMillis);
+        Session ssh = new SshConnector(System.getProperty("user.home")).open(url, timeoutMillis, log);
         SqlplusSession session = null;
         try {
             JschLineChannel channel = startSqlplus(ssh, command, timeoutMillis);
-            session = new SqlplusSession(ssh, channel);
-            new SqlplusLogin(channel, System::nanoTime).run(url, connectString, timeoutMillis);
+            session = new SqlplusSession(ssh, channel, log);
+            new SqlplusLogin(session.lines, System::nanoTime, log).run(url, connectString, timeoutMillis);
             session.configureOutput(timeoutMillis);
             return session;
         } catch (JSchException | IOException e) {
@@ -80,7 +90,7 @@ final class SqlplusSession implements AutoCloseable {
 
     private static void closeAfterFailure(SqlplusSession session, Session ssh) {
         if (session != null) {
-            session.close();
+            session.shutDown();
         } else {
             ssh.disconnect();
         }
@@ -89,6 +99,7 @@ final class SqlplusSession implements AutoCloseable {
 
     /** Output the driver can read: CSV with quoted text, fixed date formats, no page breaks but a header. */
     private void configureOutput(int timeoutMillis) throws SQLException {
+        LineChannel channel = lines;
         channel.send("set markup csv on delimiter , quote on");
         channel.send("set heading on feedback off pagesize " + PAGE_SIZE + " newpage none numwidth 40 long 1000000 "
                 + "sqlblanklines on echo off verify off autocommit on");
@@ -137,9 +148,13 @@ final class SqlplusSession implements AutoCloseable {
             if (!isAlive()) {
                 throw new SQLException("The connection to sqlplus is closed or lost", closed ? "08003" : SqlStates.LOST);
             }
-            channel.discardPending();
-            channel.setWindow(rowsPerFetch(fetchRows) + 2);
-            Execution e = new Execution(nonce + "_" + ids.incrementAndGet(), channel, host, System::nanoTime, Sleeper.THREAD);
+            lines.discardPending();
+            lines.setWindow(rowsPerFetch(fetchRows) + 2);
+            Execution e = new Execution(nonce + "_" + ids.incrementAndGet(), lines, host, System::nanoTime,
+                    Sleeper.THREAD, log);
+            if (text != null) {
+                log.debug(() -> "SQL: " + text.sql);
+            }
             e.start(text, rowsPerFetch(fetchRows));
             return e;
         } catch (SQLException | RuntimeException e) {
@@ -150,6 +165,7 @@ final class SqlplusSession implements AutoCloseable {
 
     /** Runs a command of the driver's own (like {@code commit}) and waits for it. Errors are thrown. */
     void command(String command) throws SQLException {
+        log.debug(() -> "SQL: " + command);
         Execution e = begin(null, 1, 0);
         try {
             e.run(command);
@@ -215,10 +231,22 @@ final class SqlplusSession implements AutoCloseable {
         return closed;
     }
 
+    ConnectionLog log() {
+        return log;
+    }
+
     @Override
     public void close() {
+        if (shutDown()) {
+            log.info(() -> "Closed");
+            log.close();
+        }
+    }
+
+    /** Ends the session; false if it was already over. The log stays open, for the error that follows a failed login. */
+    private boolean shutDown() {
         if (closed) {
-            return;
+            return false;
         }
         closed = true;
         channel.abandon();
@@ -232,5 +260,6 @@ final class SqlplusSession implements AutoCloseable {
         }
         channel.disconnect();
         ssh.disconnect();
+        return true;
     }
 }

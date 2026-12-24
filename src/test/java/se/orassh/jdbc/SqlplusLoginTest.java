@@ -44,6 +44,19 @@ class SqlplusLoginTest {
     }
 
     @Test
+    void outputBeforeTheTerminalMarkerIsLoggedAtDebug() throws Exception {
+        LogTestSupport.ListSink sink = new LogTestSupport.ListSink();
+        FakeLineChannel channel = new FakeLineChannel()
+                .reply("ORACLE_SID = [ORCL] ?", "ORASSH_TTY")
+                .reply("ORASSH_READY", "ORASSH_END");
+
+        new SqlplusLogin(channel, () -> 0L, LogTestSupport.log(LogLevel.DEBUG, sink, url("scott", "tiger")))
+                .run(url("scott", "tiger"), CONNECT, 1000);
+
+        assertEquals(java.util.List.of("DEBUG [c3f9] Output before ORASSH_TTY: ORACLE_SID = [ORCL] ?"), sink.lines);
+    }
+
+    @Test
     void wrongPasswordIsAuthenticationFailure() throws Exception {
         SQLException e = loginFails(new FakeLineChannel()
                 .reply("ORASSH_TTY")
