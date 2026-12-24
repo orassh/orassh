@@ -95,6 +95,11 @@ final class TestEnvironment {
         return all;
     }
 
+    /** Runs a bash script inside the container as another account (no login shell). */
+    String execAs(String account, String script) throws IOException, InterruptedException {
+        return docker(null, "exec", "-i", "-u", account, containerName(), "bash", "-c", script);
+    }
+
     /** Runs a bash script inside the container as the oracle user (login shell; the container environment has ORACLE_HOME and PATH, unlike the ssh sessions). */
     String shell(String script) throws IOException, InterruptedException {
         return docker(null, "exec", "-i", "-u", "oracle", containerName(), "bash", "-lc", script);

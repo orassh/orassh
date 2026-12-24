@@ -105,6 +105,12 @@ class SudoE2E {
     }
 
     @Test
+    void diagnostic() throws Exception {
+        String out = env.execAs(NOPASSWD_ACCOUNT, "sudo -n -iu oracle sh -c 'echo PATH=$PATH; id; export ORACLE_SID=FREE ORAENV_ASK=NO; . /usr/local/bin/oraenv; echo HOME=$ORACLE_HOME'; echo ---; sudo -n -iu oracle sh -c 'export PATH=$PATH:/usr/local/bin ORACLE_SID=FREE ORAENV_ASK=NO; . /usr/local/bin/oraenv; echo HOME2=$ORACLE_HOME' 2>&1; echo ---; sudo -n -iu oracle sh -c '. /usr/local/bin/oraenv </dev/null; echo X=$ORACLE_HOME' 2>&1");
+        assertEquals("", out);
+    }
+
+    @Test
     void sidAndServiceWithTheRightSudoPasswordLogInAsOracle() throws Exception {
         try (Connection c = DriverManager.getConnection(url(SUDO_ACCOUNT, "|" + env.sid, SERVICE),
                 props(DB_USER, sudoPassword + "|" + DB_PASSWORD))) {
