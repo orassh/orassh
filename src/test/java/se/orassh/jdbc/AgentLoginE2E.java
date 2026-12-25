@@ -115,7 +115,7 @@ class AgentLoginE2E {
     }
 
     private static Result login(String socket, String keyFileProperty, String agentProperty) throws Exception {
-        String url = "jdbc:orassh://" + env.user + "@" + env.sshHost + ":" + env.sshPort + "/" + SERVICE;
+        String url = "jdbc:orassh://" + env.user + "@" + env.sshHost + ":" + env.sshPort + "|" + env.sid + "/" + SERVICE;
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         ProcessBuilder pb = new ProcessBuilder(java, "-Duser.home=" + emptyHome,
                 "-cp", System.getProperty("java.class.path"), Client.class.getName(),

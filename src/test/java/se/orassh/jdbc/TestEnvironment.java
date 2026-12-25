@@ -22,9 +22,15 @@ final class TestEnvironment {
     final String sshHost;
     final int sshPort;
     final String user = "oracle";
+    /** The SID in /etc/oratab of the container. */
+    final String sid = "FREE";
+    /** Where oraenv finds sqlplus; the ssh sessions have neither ORACLE_HOME nor sqlplus in PATH. */
+    final String oracleHome = "/opt/oracle/product/26ai/dbhomeFree";
     final byte[] privateKey;
+    private final byte[] publicKey;
 
-    private TestEnvironment(String sshHost, int sshPort, byte[] privateKey) {
+    private TestEnvironment(String sshHost, int sshPort, byte[] privateKey, byte[] publicKey) {
+        this.publicKey = publicKey;
         this.sshHost = sshHost;
         this.sshPort = sshPort;
         this.privateKey = privateKey;
@@ -55,7 +61,7 @@ final class TestEnvironment {
         ByteArrayOutputStream pub = new ByteArrayOutputStream();
         pair.writePublicKey(pub, "orassh-test");
         run(pub.toString("UTF-8"), "authorize");
-        return new TestEnvironment(host, port, priv.toByteArray());
+        return new TestEnvironment(host, port, priv.toByteArray(), pub.toByteArray());
     }
 
     /** Removes the container. Safe to call when nothing is running. */
@@ -73,7 +79,23 @@ final class TestEnvironment {
         return name == null || name.isEmpty() ? "orassh-testenv" : name;
     }
 
-    /** Runs a bash script inside the container as the oracle user (login shell, so ORACLE_HOME is set). */
+    /**
+     * Makes {@code account} (created in the image) a login for the tests: sets its password, which also
+     * unlocks it for sshd, and authorizes the test key for it.
+     */
+    void openAccount(String account, String password) throws Exception {
+        docker(account + ":" + password + "\n", "exec", "-i", "-u", "root", containerName(), "chpasswd");
+        run(new String(publicKey, StandardCharsets.UTF_8), "authorize", account);
+    }
+
+    private static String[] concat(String first, String[] rest) {
+        String[] all = new String[rest.length + 1];
+        all[0] = first;
+        System.arraycopy(rest, 0, all, 1, rest.length);
+        return all;
+    }
+
+    /** Runs a bash script inside the container as the oracle user (login shell; the container environment has ORACLE_HOME and PATH, unlike the ssh sessions). */
     String shell(String script) throws IOException, InterruptedException {
         return docker(null, "exec", "-i", "-u", "oracle", containerName(), "bash", "-lc", script);
     }
@@ -101,9 +123,9 @@ final class TestEnvironment {
         return new String(out, StandardCharsets.UTF_8);
     }
 
-    private static String run(String stdin, String command) throws IOException, InterruptedException {
+    private static String run(String stdin, String... command) throws IOException, InterruptedException {
         Path script = Paths.get("testenv", "testenv.sh").toAbsolutePath();
-        Process p = new ProcessBuilder(script.toString(), command)
+        Process p = new ProcessBuilder(concat(script.toString(), command))
                 .redirectError(ProcessBuilder.Redirect.INHERIT)
                 .start();
         if (stdin != null) {
@@ -113,10 +135,10 @@ final class TestEnvironment {
         byte[] out = p.getInputStream().readAllBytes();
         if (!p.waitFor(20, TimeUnit.MINUTES)) {
             p.destroyForcibly();
-            throw new IOException("testenv.sh " + command + " timed out");
+            throw new IOException("testenv.sh " + command[0] + " timed out");
         }
         if (p.exitValue() != 0) {
-            throw new IOException("testenv.sh " + command + " failed with exit " + p.exitValue());
+            throw new IOException("testenv.sh " + command[0] + " failed with exit " + p.exitValue());
         }
         return new String(out, StandardCharsets.UTF_8);
     }

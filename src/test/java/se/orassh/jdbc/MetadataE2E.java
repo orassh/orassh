@@ -95,7 +95,7 @@ class MetadataE2E {
     }
 
     private static String url() {
-        return "jdbc:orassh://" + env.sshHost + ":" + env.sshPort + "/" + SERVICE;
+        return "jdbc:orassh://" + env.sshHost + ":" + env.sshPort + "|" + env.sid + "/" + SERVICE;
     }
 
     private static Properties props(String user, String password) {

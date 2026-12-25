@@ -147,6 +147,17 @@ final class ConnectionSettings {
         return !"no".equals(agent);
     }
 
+    /** The {@code log.level} property: {@code off} by default. */
+    LogLevel logLevel() throws SQLException {
+        return LogLevel.parse(get("log.level"));
+    }
+
+    /** The {@code log.file} property, or null when it is not set. */
+    String logFile() {
+        String file = get("log.file");
+        return file == null || file.trim().isEmpty() ? null : file.trim();
+    }
+
     /** The SSH user: from the URL if present, else the {@code ssh.user} property. */
     String sshUser(String urlUser) throws SQLException {
         String sshUser = urlUser != null ? urlUser : get("ssh.user");

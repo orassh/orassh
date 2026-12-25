@@ -10,10 +10,16 @@ final class SqlplusLogin {
 
     private final LineChannel channel;
     private final LongSupplier nanoClock;
+    private final ConnectionLog log;
 
     SqlplusLogin(LineChannel channel, LongSupplier nanoClock) {
+        this(channel, nanoClock, ConnectionLog.OFF);
+    }
+
+    SqlplusLogin(LineChannel channel, LongSupplier nanoClock, ConnectionLog log) {
         this.channel = channel;
         this.nanoClock = nanoClock;
+        this.log = log;
     }
 
     /** Checks what can be checked before anything is opened. */
@@ -21,9 +27,6 @@ final class SqlplusLogin {
         String user = url.user();
         if (user == null || user.isEmpty()) {
             throw new SQLException("Database user is missing (use the user property)", SqlStates.AUTH);
-        }
-        if (url.sudo() != null) {
-            throw new SQLException("The sudo property is not supported for login yet", SqlStates.UNREACHABLE);
         }
         String password = url.password();
         if (!url.osAuthentication() && (password == null || password.isEmpty())) {
@@ -33,7 +36,8 @@ final class SqlplusLogin {
 
     void run(ConnectionUrl url, String connectString, int timeoutMillis) throws SQLException {
         long deadline = nanoClock.getAsLong() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
-        List<String> before = channel.readUntil(SqlplusCommand.TTY_MARKER, remaining(deadline));
+        List<String> before = readUntilTerminal(url, deadline);
+        logOutputBeforeTty(before);
         if (!before.contains(SqlplusCommand.TTY_MARKER)) {
             throw failedStart(url, before);
         }
@@ -53,18 +57,43 @@ final class SqlplusLogin {
         throw LoginFailures.of(url, out);
     }
 
+    private List<String> readUntilTerminal(ConnectionUrl url, long deadline) throws SQLException {
+        if (url.sudo() == null) {
+            return channel.readUntil(SqlplusCommand.TTY_MARKER, remaining(deadline));
+        }
+        return new SudoHandshake(channel, url).readUntilTerminal(deadline);
+    }
+
+    /** What the host printed before sqlplus started, for example from oraenv: the first clue when login fails. */
+    private void logOutputBeforeTty(List<String> before) {
+        List<String> output = new java.util.ArrayList<>(before);
+        output.remove(SqlplusCommand.TTY_MARKER);
+        if (!output.isEmpty()) {
+            log.debug(() -> "Output before " + SqlplusCommand.TTY_MARKER + ": " + String.join("\n", output));
+        }
+    }
+
     private long remaining(long deadline) {
         return deadline - nanoClock.getAsLong();
     }
 
     private SQLException failedStart(ConnectionUrl url, List<String> out) {
+        if (out.contains(OraenvScript.NO_ORAENV_MARKER)) {
+            return new SQLException("oraenv was not found on " + url.host() + " (looked in PATH and /usr/local/bin) "
+                    + "for SID " + url.sid() + "; set env.ORACLE_HOME or sqlplus.path", SqlStates.UNREACHABLE);
+        }
+        if (out.contains(OraenvScript.NO_ORACLE_HOME_MARKER)) {
+            return new SQLException("oraenv on " + url.host() + " gave no ORACLE_HOME with bin/sqlplus for SID "
+                    + url.sid() + " (is it in /etc/oratab?); set env.ORACLE_HOME or sqlplus.path",
+                    SqlStates.UNREACHABLE);
+        }
         String text = String.join(" ", out).trim();
         String detail = text.isEmpty() ? "" : ": " + text;
         int exit = channel.exitStatus();
         if (exit == 127 || exit == 126 || text.contains("not found") || text.contains("No such file")
                 || text.contains("command not found")) {
             return new SQLException("sqlplus was not found on " + url.host() + " (looked for "
-                    + url.sqlplusPath() + "); set sqlplus.path or env.ORACLE_HOME / PATH on the host" + detail,
+                    + url.sqlplusPath() + "); set env.ORACLE_HOME or sqlplus.path" + detail,
                     SqlStates.UNREACHABLE);
         }
         if (!channel.timedOut()) {

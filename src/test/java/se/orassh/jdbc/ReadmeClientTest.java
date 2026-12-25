@@ -54,7 +54,7 @@ class ReadmeClientTest {
     void sectionExplainsSudoPasswordTnsAliasAndSidViaFullUrl() throws Exception {
         String s = clientSection();
         assertTrue(s.contains("`tnsnames.ora` alias when `dbType=tns`"), "tns alias missing");
-        assertTrue(s.contains("databasepassword|sudopassword"), "sudo password form missing");
+        assertTrue(s.contains("sudopassword|databasepassword"), "sudo password form missing");
         assertTrue(s.contains("(#sudo)"), "link to sudo missing");
         assertTrue(s.contains("full\nURL") || s.contains("full URL"), "full URL for SID missing");
         assertTrue(s.contains("(#connection-url)"), "link to connection-url missing");

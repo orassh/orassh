@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -37,9 +38,59 @@ class SqlplusSessionTest {
     }
 
     @Test
-    void sidIsExportedAsOracleSid() throws Exception {
-        assertEquals("stty -echo; export ORACLE_SID='ORCL'; echo ORASSH_TTY; exec 'sqlplus' -L -S /nolog",
-                SqlplusCommand.remoteCommand(url("jdbc:orassh://o@h|ORCL/PDB1")));
+    void sidRunsOraenvBeforeEnvAndSqlplus() throws Exception {
+        String c = SqlplusCommand.remoteCommand(url("jdbc:orassh://o@h|ORCL/PDB1", "env.NLS_LANG", "X"));
+        int sid = c.indexOf("export ORACLE_SID='ORCL' ORAENV_ASK=NO;");
+        int oraenv = c.indexOf(". \"$ORASSH_ORAENV\" </dev/null");
+        int env = c.indexOf("export NLS_LANG='X';");
+        int tty = c.indexOf("echo ORASSH_TTY;");
+        int sqlplus = c.indexOf("exec 'sqlplus' -L -S /nolog");
+        assertTrue(0 < sid && sid < oraenv && oraenv < env && env < tty && tty < sqlplus, c);
+        assertTrue(c.startsWith("stty -echo; "), c);
+    }
+
+    @Test
+    void oraenvIsLookedForInPathAndThenUsrLocalBinAndItsOutputIsDiscarded() throws Exception {
+        String c = SqlplusCommand.remoteCommand(url("jdbc:orassh://o@h|ORCL/PDB1"));
+        assertTrue(c.contains("PATH=\"$PATH:/usr/local/bin\"; ORASSH_ORAENV=$(command -v oraenv"), c);
+        assertTrue(c.indexOf("/usr/local/bin") < c.indexOf(". \"$ORASSH_ORAENV\""), c);
+        assertTrue(c.contains(">/dev/null 2>&1; [ -x"), c);
+        assertFalse(c.contains("ORASSH_PATH"), c);
+    }
+
+    @Test
+    void sidWithoutOraenvHomeIsCheckedBeforeSqlplusStarts() throws Exception {
+        String c = SqlplusCommand.remoteCommand(url("jdbc:orassh://o@h|ORCL/PDB1"));
+        assertTrue(c.contains("[ -x \"$ORACLE_HOME/bin/sqlplus\" ] || { echo ORASSH_NO_ORACLE_HOME; exit 1; }; echo ORASSH_TTY;"), c);
+        String explicit = SqlplusCommand.remoteCommand(url("jdbc:orassh://o@h|ORCL/PDB1", "sqlplus.path", "/x/sqlplus"));
+        assertFalse(explicit.contains("ORASSH_NO_ORACLE_HOME"), explicit);
+    }
+
+    @Test
+    void envOracleSidReplacesTheSidForOraenv() throws Exception {
+        String c = SqlplusCommand.remoteCommand(url("jdbc:orassh://o@h|ORCL/PDB1", "env.ORACLE_SID", "OTHER"));
+        assertTrue(c.startsWith("stty -echo; export ORACLE_SID='OTHER' ORAENV_ASK=NO;"), c);
+    }
+
+    @Test
+    void sidIsQuotedForTheShell() throws Exception {
+        String c = SqlplusCommand.remoteCommand(url("jdbc:orassh://o@h|ORCL/PDB1", "env.ORACLE_SID", "a'b; rm x"));
+        assertTrue(c.contains("export ORACLE_SID='a'\\''b; rm x' ORAENV_ASK=NO;"), c);
+    }
+
+    @Test
+    void envOracleHomeAloneMakesSqlplusFoundInItsBin() throws Exception {
+        String c = SqlplusCommand.remoteCommand(url("jdbc:orassh://o@h/PDB1", "env.ORACLE_HOME", "/u01/db"));
+        assertEquals("stty -echo; export ORACLE_HOME='/u01/db'; export PATH=\"$ORACLE_HOME/bin:$PATH\"; "
+                + "echo ORASSH_TTY; exec 'sqlplus' -L -S /nolog", c);
+    }
+
+    @Test
+    void withoutSidOraenvIsNotRun() throws Exception {
+        String c = SqlplusCommand.remoteCommand(url("jdbc:orassh://o@h/PDB1", "env.ORACLE_SID", "X"));
+        assertFalse(c.contains("oraenv"), c);
+        assertFalse(c.contains("ORAENV_ASK"), c);
+        assertEquals("stty -echo; export ORACLE_SID='X'; echo ORASSH_TTY; exec 'sqlplus' -L -S /nolog", c);
     }
 
     @Test

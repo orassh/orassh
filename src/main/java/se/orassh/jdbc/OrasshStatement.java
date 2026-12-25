@@ -143,6 +143,7 @@ class OrasshStatement extends UnsupportedStatement {
         running = exec;
         if (queryTimeout > 0) {
             timeoutTask = TIMER.schedule(() -> {
+                session.log().debug(() -> "Timeout after " + queryTimeout + " s");
                 exec.setTimedOut();
                 exec.cancel();
             }, queryTimeout, TimeUnit.SECONDS);
@@ -185,6 +186,7 @@ class OrasshStatement extends UnsupportedStatement {
                     }
                 }
                 updateCount = rows;
+                exec.logDone(rows);
             }
         } finally {
             if (!handedOver) {

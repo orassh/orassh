@@ -72,7 +72,7 @@ class PreparedStatementE2E {
         p.setProperty("ssh.keyFile", keyFile.toString());
         p.setProperty("ssh.strictHostKey", "no");
         conn = DriverManager.getConnection(
-                "jdbc:orassh://" + env.user + "@" + env.sshHost + ":" + env.sshPort + "/" + SERVICE, p);
+                "jdbc:orassh://" + env.user + "@" + env.sshHost + ":" + env.sshPort + "|" + env.sid + "/" + SERVICE, p);
     }
 
     @AfterEach
