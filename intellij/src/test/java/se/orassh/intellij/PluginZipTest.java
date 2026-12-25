@@ -11,6 +11,8 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import org.junit.jupiter.api.BeforeAll;
@@ -79,9 +81,31 @@ class PluginZipTest {
     }
 
     @Test
-    void artifactPointsAtTheBundledJar() throws IOException {
+    void artifactVersionsAreNumericAndEqualThePluginVersion() throws IOException {
         String artifacts = definition("config/extra-artifacts.xml");
-        assertTrue(artifacts.contains("/orassh/lib/orassh-driver.jar"), artifacts);
+        Matcher versions = Pattern.compile("<version\\s+version=\"([^\"]*)\"").matcher(artifacts);
+        int count = 0;
+        while (versions.find()) {
+            count++;
+            assertTrue(versions.group(1).matches("\\d+(\\.\\d+)*"), "not numeric: " + versions.group(1));
+            assertEquals(pluginVersion(), versions.group(1));
+        }
+        assertTrue(count > 0, artifacts);
+    }
+
+    @Test
+    void artifactPathPointsAtAFileInTheZip() throws IOException {
+        String artifacts = definition("config/extra-artifacts.xml");
+        Matcher item = Pattern.compile("\\$APPLICATION_PLUGINS_DIR\\$/([^\"]+)\"").matcher(artifacts);
+        assertTrue(item.find(), artifacts);
+        // The zip holds the plugin under one top directory, which is what the plugins directory gets.
+        assertNotNull(zip.getEntry(item.group(1)), "not in the zip: " + item.group(1));
+    }
+
+    private static String pluginVersion() {
+        String version = System.getProperty("orassh.pluginVersion");
+        assertNotNull(version, "orassh.pluginVersion is not set");
+        return version;
     }
 
     private static String definition(String name) throws IOException {
