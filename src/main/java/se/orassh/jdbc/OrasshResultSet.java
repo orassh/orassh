@@ -151,6 +151,7 @@ final class OrasshResultSet extends UnsupportedResultSet {
 
     private void finish() {
         try {
+            exec.logDone(rowNumber);
             exec.close();
         } finally {
             onDone.run();

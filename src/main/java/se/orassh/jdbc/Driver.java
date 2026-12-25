@@ -4,8 +4,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.DriverPropertyInfo;
 import java.sql.SQLException;
-import java.sql.SQLFeatureNotSupportedException;
 import java.util.Properties;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
 /** The orassh JDBC driver. It logs in over SSH and sqlplus. */
@@ -27,7 +27,25 @@ public class Driver implements java.sql.Driver {
         ConnectionUrl parsed = ConnectionUrl.parse(url, info);
         int seconds = DriverManager.getLoginTimeout();
         int timeoutMillis = seconds > 0 ? seconds * 1000 : 30_000;
-        return new OrasshConnection(SqlplusSession.open(parsed, timeoutMillis), url, parsed.user());
+        return open(parsed, url, timeoutMillis);
+    }
+
+    private static Connection open(ConnectionUrl parsed, String url, int timeoutMillis) throws SQLException {
+        ConnectionLog log = ConnectionLog.open(parsed);
+        long start = System.nanoTime();
+        log.info(() -> ConnectionDescription.of(parsed));
+        try {
+            SqlplusSession session = SqlplusSession.open(parsed, timeoutMillis, log);
+            log.info(() -> "Connected in " + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) + " ms");
+            return new OrasshConnection(session, url, parsed.user());
+        } catch (SQLException e) {
+            log.error(e);
+            log.close();
+            throw e;
+        } catch (RuntimeException e) {
+            log.close();
+            throw e;
+        }
     }
 
     @Override
@@ -75,7 +93,7 @@ public class Driver implements java.sql.Driver {
     }
 
     @Override
-    public Logger getParentLogger() throws SQLFeatureNotSupportedException {
-        throw new SQLFeatureNotSupportedException();
+    public Logger getParentLogger() {
+        return ConnectionLog.LOGGER;
     }
 }

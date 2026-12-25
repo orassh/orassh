@@ -27,8 +27,13 @@ final class SshConnector {
     }
 
     Session open(ConnectionUrl url, int timeoutMillis) throws SQLException {
+        return open(url, timeoutMillis, ConnectionLog.OFF);
+    }
+
+    Session open(ConnectionUrl url, int timeoutMillis, ConnectionLog log) throws SQLException {
         try {
             JSch jsch = prepare(url);
+            jsch.setInstanceLogger(new JschLogBridge(log, method -> log.info(() -> "SSH login with " + method)));
             Session session = jsch.getSession(url.sshUser(), url.host(), url.port());
             configure(session, url);
             connect(session, url, timeoutMillis);

@@ -9,7 +9,7 @@ import static se.orassh.jdbc.ConnectionUrl.invalid;
 
 /**
  * The database login: user (with a trailing {@code as sysdba} recognised) and password
- * (with {@code sudo}, stacked as {@code databasepassword|sudopassword}).
+ * (with {@code sudo}, stacked as {@code sudopassword|databasepassword}, split at the first bar).
  */
 final class DbLogin {
 
@@ -47,9 +47,9 @@ final class DbLogin {
         checkForm(osAuth, sid, service, dbType);
 
         String sudo = emptyToNull(settings.get("sudo"));
-        String[] passwords = splitPasswords(settings.get("password"), sudo);
-        String dbPassword = osAuth ? "" : checkedDbPassword(passwords[0]);
-        return new DbLogin(user, sysdba, osAuth, dbPassword, sudo, passwords[1]);
+        String[] passwords = splitPasswords(settings.get("password"), sudo, osAuth);
+        String dbPassword = osAuth ? "" : checkedDbPassword(passwords[1]);
+        return new DbLogin(user, sysdba, osAuth, dbPassword, sudo, checkedSudoPassword(passwords[0]));
     }
 
     private static String requireUser(ConnectionSettings settings) throws SQLException {
@@ -106,16 +106,29 @@ final class DbLogin {
         return text == null || text.isEmpty() ? null : text;
     }
 
-    /** Returns {databasePassword, sudoPassword}; without sudo the password is not split. */
-    private static String[] splitPasswords(String password, String sudo) throws SQLException {
+    /**
+     * Returns {sudoPassword, databasePassword}; without sudo the password is not split. With sudo
+     * the field is split at the first bar, so only the database password may contain one.
+     */
+    private static String[] splitPasswords(String password, String sudo, boolean osAuth) throws SQLException {
         if (sudo == null) {
-            return new String[] {password, null};
+            return new String[] {null, password};
         }
-        int last = password == null ? -1 : password.lastIndexOf('|');
-        if (last < 0) {
-            throw new SQLException("With sudo the password must be \"databasepassword|sudopassword\"", SQLSTATE);
+        if (osAuth && (password == null || password.isEmpty())) {
+            return new String[] {null, ""};
         }
-        return new String[] {password.substring(0, last), password.substring(last + 1)};
+        int first = password == null ? -1 : password.indexOf('|');
+        if (first < 0) {
+            throw new SQLException("With sudo the password must be \"sudopassword|databasepassword\"", SQLSTATE);
+        }
+        return new String[] {emptyToNull(password.substring(0, first)), password.substring(first + 1)};
+    }
+
+    private static String checkedSudoPassword(String sudoPassword) throws SQLException {
+        if (sudoPassword != null && sudoPassword.matches("(?s).*[\\r\\n\\u0000].*")) {
+            throw new SQLException("The sudo password must not contain line breaks", SQLSTATE);
+        }
+        return sudoPassword;
     }
 
     private static String checkedDbPassword(String dbPassword) throws SQLException {

@@ -39,6 +39,8 @@ public final class ConnectionUrl {
     private final String sudoPassword;
     private final boolean sshAgent;
     private final String sshStrictHostKey;
+    private final LogLevel logLevel;
+    private final String logFile;
     private final Map<String, String> properties;
     private final Map<String, String> env;
 
@@ -58,6 +60,8 @@ public final class ConnectionUrl {
         this.sudoPassword = login.sudoPassword;
         this.sshAgent = settings.sshAgent();
         this.sshStrictHostKey = settings.sshStrictHostKey();
+        this.logLevel = settings.logLevel();
+        this.logFile = settings.logFile();
         this.properties = Collections.unmodifiableMap(settings.properties);
         this.env = Collections.unmodifiableMap(settings.env);
     }
@@ -76,11 +80,11 @@ public final class ConnectionUrl {
     public boolean sysdba() { return sysdba; }
     /** True for the user {@code / as sysdba}: local login without a listener. */
     public boolean osAuthentication() { return osAuth; }
-    /** Database password; with {@code sudo} the part before the last {@code |}. Empty for {@code / as sysdba}. */
+    /** Database password; with {@code sudo} the part after the first {@code |}. Empty for {@code / as sysdba}. */
     public String password() { return dbPassword; }
     /** User that {@code oraenv} and {@code sqlplus} run as, or null. */
     public String sudo() { return sudo; }
-    /** The sudo password (the part after the last {@code |} of the password), or null without sudo. */
+    /** The sudo password (the part before the first {@code |} of the password), or null without sudo or when it needs none. */
     public String sudoPassword() { return sudoPassword; }
     public String sshPassword() { return properties.get("ssh.password"); }
     public String sshKeyFile() { return properties.get("ssh.keyFile"); }
@@ -89,8 +93,14 @@ public final class ConnectionUrl {
     public boolean sshAgent() { return sshAgent; }
     /** {@code ssh.strictHostKey}: {@code yes} (default) or {@code no}. */
     public String sshStrictHostKey() { return sshStrictHostKey; }
+    /** {@code log.level}: {@code off} by default. */
+    LogLevel logLevel() { return logLevel; }
+    /** {@code log.file} as given (still with a leading {@code ~}), or null. */
+    String logFile() { return logFile; }
     /** Path to sqlplus on the host; {@code sqlplus} (from PATH) by default. */
     public String sqlplusPath() { return properties.getOrDefault("sqlplus.path", "sqlplus"); }
+    /** True if {@code sqlplus.path} is given, so that sqlplus need not come from {@code ORACLE_HOME}. */
+    public boolean hasSqlplusPath() { return properties.containsKey("sqlplus.path"); }
     /** Environment variables from {@code env.<NAME>} properties. */
     public Map<String, String> env() { return env; }
 

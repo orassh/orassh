@@ -6,7 +6,7 @@
 
   <groupId>se.orassh</groupId>
   <artifactId>orassh</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>0.1.1-SNAPSHOT</version>
   <name>orassh</name>
   <description>JDBC driver for Oracle databases over SSH and sqlplus</description>
 

@@ -69,7 +69,7 @@ class LoginE2E {
     }
 
     private static String url(int port, String database) {
-        return "jdbc:orassh://" + env.user + "@" + env.sshHost + ":" + port + "/" + database;
+        return "jdbc:orassh://" + env.user + "@" + env.sshHost + ":" + port + "|" + env.sid + "/" + database;
     }
 
     private static Properties props() {

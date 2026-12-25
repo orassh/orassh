@@ -69,9 +69,15 @@ public final class DriverProperties {
                     "Whether the database name is a service name or a TNS alias.", "service",
                     "service", "tns"),
             new Property("sudo",
-                    "User that oraenv and sqlplus run as.", null),
+                    "User that oraenv and sqlplus run as, with sudo -iu. The password is then \"sudopassword|databasepassword\".", null),
             new Property("sqlplus.path",
-                    "Path to sqlplus on the host.", "sqlplus")));
+                    "Path to sqlplus on the host.", "sqlplus"),
+            new Property("log.level",
+                    "Log level: off, error, info, debug or trace", "off",
+                    "off", "error", "info", "debug", "trace"),
+            new Property("log.file",
+                    "Log file on this computer, for example ~/orassh.log. Appended to. "
+                            + "Without it, only java.util.logging is used", null)));
 
     private static final Set<String> NAMES;
 

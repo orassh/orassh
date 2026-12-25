@@ -64,7 +64,7 @@ class DriverPropertyInfoTest {
             p.setProperty("ssh.user", "oracle");
             p.setProperty(name, valueFor(byName(infos).get(name)));
             if (name.equals("sudo")) {
-                p.setProperty("password", "secret|sudopw"); // with sudo the password has two parts
+                p.setProperty("password", "sudopw|secret"); // with sudo the password has two parts
             }
             ConnectionUrl.parse("jdbc:orassh://dbhost/FREEPDB1", p);
         }
@@ -95,6 +95,10 @@ class DriverPropertyInfoTest {
         assertEquals("sqlplus", m.get("sqlplus.path").value);
         assertNull(m.get("sqlplus.path").choices);
         assertNull(m.get("ssh.keyFile").value);
+        assertArrayEquals(new String[] {"off", "error", "info", "debug", "trace"}, m.get("log.level").choices);
+        assertEquals("off", m.get("log.level").value);
+        assertNull(m.get("log.file").choices);
+        assertNull(m.get("log.file").value);
         for (DriverPropertyInfo i : m.values()) {
             assertTrue(i.description != null && !i.description.isEmpty(), i.name + " has a description");
         }
