@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <artifacts>
     <artifact id="orassh.jdbc" name="orassh">
-        <version version="bundled">
+        <version version="@pluginVersion@">
             <item url="file://$APPLICATION_PLUGINS_DIR$/orassh/lib/orassh-driver.jar"/>
         </version>
     </artifact>

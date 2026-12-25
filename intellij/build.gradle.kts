@@ -37,6 +37,16 @@ val driverJar = tasks.register<Copy>("driverJar") {
     }
 }
 
+// The artifact version must be numeric and equal to the plugin version: IntelliJ drops the whole
+// artifact file when it cannot parse it. Filled in here so that the two cannot drift apart.
+tasks.processResources {
+    inputs.property("pluginVersion", providers.gradleProperty("pluginVersion"))
+    filesMatching("config/extra-artifacts.xml") {
+        filter<org.apache.tools.ant.filters.ReplaceTokens>(
+            "tokens" to mapOf("pluginVersion" to providers.gradleProperty("pluginVersion").get()))
+    }
+}
+
 dependencies {
     // Goes into the plugin's lib directory, next to the plugin's own jar.
     runtimeOnly(files(driverJar.map { it.destinationDir.resolve("orassh-driver.jar") }).builtBy(driverJar))
@@ -72,5 +82,6 @@ tasks.test {
     useJUnitPlatform()
     // The plugin zip is built first; the test opens it.
     dependsOn(tasks.buildPlugin)
+    systemProperty("orassh.pluginVersion", providers.gradleProperty("pluginVersion").get())
     systemProperty("orassh.pluginZip", tasks.buildPlugin.flatMap { it.archiveFile }.get().asFile.absolutePath)
 }
