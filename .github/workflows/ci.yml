@@ -16,6 +16,9 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
+      # The wrapper downloads Maven from Maven Central, which now and then fails: retry the download only.
+      - name: Fetch Maven
+        run: .github/scripts/fetch-maven.sh
       # Unit tests, then the end-to-end tests against the test environment
       # (testenv/testenv.sh starts Oracle Free + sshd and removes it afterwards).
       - run: ./mvnw -B verify
@@ -41,8 +44,9 @@ jobs:
           cache: maven
       - uses: gradle/actions/setup-gradle@v4
       # The plugin zip holds the standalone jar: build it first, without tests (the build job runs them).
-      # The wrapper downloads Maven from Maven Central, which now and then fails: retry, with a pause so a short outage can pass.
-      - run: ./mvnw -B package -DskipTests || { sleep 20; ./mvnw -B package -DskipTests; } || { sleep 60; ./mvnw -B package -DskipTests; }
+      - name: Fetch Maven
+        run: .github/scripts/fetch-maven.sh
+      - run: ./mvnw -B package -DskipTests
       # Builds the zip, tests its contents and runs the IntelliJ plugin verifier.
       - run: ./gradlew --no-daemon test verifyPlugin
         working-directory: intellij
