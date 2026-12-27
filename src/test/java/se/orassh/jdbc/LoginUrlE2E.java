@@ -9,7 +9,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -148,8 +150,47 @@ class LoginUrlE2E {
     }
 
     @Test
-    void slashAsSysdbaWithAServiceNameIsRefused() {
-        SQLException e = failure(url("|" + SID, SERVICE), props("/ as sysdba", null));
+    void slashAsSysdbaWithoutContainerStaysInTheRoot() throws Exception {
+        try (Connection c = DriverManager.getConnection(url("|" + SID, null), props("/ as sysdba", null))) {
+            assertEquals("CDB$ROOT", conName(c));
+        }
+    }
+
+    @Test
+    void slashAsSysdbaWithContainerSwitchesToIt() throws Exception {
+        try (Connection c = DriverManager.getConnection(url("|" + SID, SERVICE), props("/ as sysdba", null))) {
+            assertEquals(SERVICE, conName(c));
+        }
+    }
+
+    @Test
+    void dateAndNumberFormatsStillApplyAfterTheSwitch() throws Exception {
+        try (Connection c = DriverManager.getConnection(url("|" + SID, SERVICE), props("/ as sysdba", null));
+             Statement s = c.createStatement();
+             ResultSet r = s.executeQuery("select date '2024-03-05', 1234.5 from dual")) {
+            assertTrue(r.next());
+            assertEquals(java.sql.Date.valueOf("2024-03-05"), r.getDate(1));
+            assertEquals(1234.5, r.getDouble(2), 0.0);
+        }
+    }
+
+    @Test
+    void slashAsSysdbaWithAMissingContainerFailsTheLogin() {
+        SQLException e = failure(url("|" + SID, "NO_SUCH_PDB"), props("/ as sysdba", null));
+        assertEquals(65011, e.getErrorCode());
+        assertTrue(e.getMessage().contains("NO_SUCH_PDB"), e.getMessage());
+    }
+
+    @Test
+    void slashAsSysdbaWithAServiceNameAndNoSidIsRefused() {
+        SQLException e = failure(url("", SERVICE), props("/ as sysdba", null));
         assertEquals("08001", e.getSQLState());
+    }
+
+    private static String conName(Connection c) throws SQLException {
+        try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("show con_name")) {
+            assertTrue(r.next());
+            return r.getString(1);
+        }
     }
 }

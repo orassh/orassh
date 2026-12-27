@@ -71,7 +71,7 @@ final class DbLogin {
         return m.group(1).trim();
     }
 
-    /** Checks that SID and service name fit the user: {@code / as sysdba} takes only a SID. */
+    /** Checks that SID and service name fit the user: {@code / as sysdba} takes a SID and, optionally, a container name. */
     private static void checkForm(boolean osAuth, String sid, String service,
                                   ConnectionUrl.DbType dbType) throws SQLException {
         if (osAuth) {
@@ -86,8 +86,8 @@ final class DbLogin {
         if (sid == null) {
             throw invalid("\"/ as sysdba\" requires host|SID");
         }
-        if (service != null) {
-            throw invalid("\"/ as sysdba\" uses host|SID without a service name");
+        if (service != null && !ContainerSwitch.isValidName(service)) {
+            throw invalid("container name for \"/ as sysdba\" has characters that are not allowed: " + service);
         }
         if (dbType == ConnectionUrl.DbType.TNS) {
             throw invalid("dbType=tns cannot be combined with \"/ as sysdba\"");

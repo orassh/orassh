@@ -110,7 +110,9 @@ class DbLoginTest {
     void checksTheShapeOfTheUrl() throws Exception {
         ConnectionSettings os = settings("/ as sysdba", null, null);
         assertFails("Invalid orassh URL: \"/ as sysdba\" requires host|SID", os, null, null, SERVICE);
-        assertFails("Invalid orassh URL: \"/ as sysdba\" uses host|SID without a service name", os, "O", "S", SERVICE);
+        assertFails("Invalid orassh URL: container name for \"/ as sysdba\" has characters that are not allowed: a b",
+                os, "O", "a b", SERVICE);
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> DbLogin.of(os, "O", "S", SERVICE));
         assertFails("Invalid orassh URL: dbType=tns cannot be combined with \"/ as sysdba\"", os, "O", null,
                 ConnectionUrl.DbType.TNS);
         ConnectionSettings scott = settings("scott", "tiger", null);
