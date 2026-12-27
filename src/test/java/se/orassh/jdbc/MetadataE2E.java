@@ -21,8 +21,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -557,21 +555,17 @@ class MetadataE2E {
     }
 
     @Test
-    void aCatalogQueryWaitsForAnOpenResultSetAndRunsWhenItIsClosed() throws Exception {
+    void aCatalogQueryRunsWhileAResultIsHalfReadAndTheResultCanBeReadOn() throws Exception {
         Statement s = conn.createStatement();
         ResultSet rs = s.executeQuery("select level n from dual connect by level <= 3000");
         assertTrue(rs.next());
-        CompletableFuture<List<String>> catalog = CompletableFuture.supplyAsync(() -> {
-            try {
-                return rows(md.getTables(null, DB_USER, "T_META_A", null), "TABLE_NAME");
-            } catch (SQLException e) {
-                throw new RuntimeException(e);
-            }
-        });
-        Thread.sleep(2000);
-        assertFalse(catalog.isDone(), "the catalog query ran while a result was still open");
-        rs.close();
-        assertEquals(Arrays.asList("T_META_A"), catalog.get(30, TimeUnit.SECONDS));
+        assertEquals(Arrays.asList("T_META_A"), rows(md.getTables(null, DB_USER, "T_META_A", null), "TABLE_NAME"));
+        int count = 1;
+        while (rs.next()) {
+            count++;
+            assertEquals(count, rs.getInt(1));
+        }
+        assertEquals(3000, count);
         s.close();
     }
 
