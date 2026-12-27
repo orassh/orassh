@@ -64,6 +64,88 @@ class DbLoginTest {
         assertEquals("", l.password);
     }
 
+    private static ConnectionSettings withRole(String user, String password, String role) throws SQLException {
+        Properties p = new Properties();
+        p.setProperty("user", user);
+        if (password != null) p.setProperty("password", password);
+        p.setProperty("internal_logon", role);
+        return ConnectionSettings.of(null, p);
+    }
+
+    @Test
+    void slashWithRoleSysdbaIsOsLogin() throws Exception {
+        DbLogin l = DbLogin.of(withRole("/", null, "sysdba"), "ORCL", null, SERVICE);
+        assertTrue(l.sysdba);
+        assertTrue(l.osAuth);
+        assertEquals("/", l.user);
+        assertEquals("", l.password);
+    }
+
+    @Test
+    void ordinaryUserWithRoleSysdbaIsSysdba() throws Exception {
+        DbLogin l = DbLogin.of(withRole("sys", "tiger", "sysdba"), null, "S", SERVICE);
+        assertTrue(l.sysdba);
+        assertFalse(l.osAuth);
+        assertEquals("sys", l.user);
+        assertEquals("tiger", l.password);
+    }
+
+    private static ConnectionSettings withSudo(ConnectionSettings base) throws SQLException {
+        Properties p = new Properties();
+        p.putAll(base.properties);
+        p.setProperty("sudo", "oracle");
+        return ConnectionSettings.of(null, p);
+    }
+
+    @Test
+    void roleAndAsSysdbaTogetherAreTheSame() throws Exception {
+        DbLogin l = DbLogin.of(withRole("/ as sysdba", null, "sysdba"), "ORCL", null, SERVICE);
+        assertTrue(l.osAuth);
+        assertEquals("/", l.user);
+    }
+
+    @Test
+    void roleIsCaseInsensitive() throws Exception {
+        assertTrue(DbLogin.of(withRole("/", null, "SysDBA"), "ORCL", null, SERVICE).osAuth);
+    }
+
+    @Test
+    void emptyRoleCountsAsMissing() throws Exception {
+        DbLogin l = DbLogin.of(withRole("scott", "tiger", ""), null, "S", SERVICE);
+        assertFalse(l.sysdba);
+        assertEquals("/", DbLogin.of(withRole("/ as sysdba", null, " "),
+                "ORCL", null, SERVICE).user);
+    }
+
+    @Test
+    void otherRolesAreRefused() throws Exception {
+        SQLException e = assertThrows(SQLException.class,
+                () -> DbLogin.of(withRole("sys", "t", "sysoper"), null, "S", SERVICE));
+        assertEquals("internal_logon must be sysdba, was \"sysoper\"", e.getMessage());
+        assertEquals("08001", e.getSQLState());
+    }
+
+    @Test
+    void slashWithoutRoleIsRefused() throws Exception {
+        SQLException e = assertThrows(SQLException.class,
+                () -> DbLogin.of(settings("/", "x", null), "ORCL", null, SERVICE));
+        assertEquals("The user \"/\" must be \"/ as sysdba\" or have internal_logon=sysdba", e.getMessage());
+        assertThrows(SQLException.class, () -> DbLogin.of(withRole("/", null, ""), "ORCL", null, SERVICE));
+    }
+
+    @Test
+    void roleInTheUrlWorksAsInProperties() throws Exception {
+        ConnectionSettings fromUrl = ConnectionSettings.of("user=%2F&internal_logon=sysdba", null);
+        assertTrue(DbLogin.of(fromUrl, "ORCL", null, SERVICE).osAuth);
+    }
+
+    @Test
+    void osLoginWithRoleAndSudoTakesAnEmptyPassword() throws Exception {
+        DbLogin l = DbLogin.of(withSudo(withRole("/", "sudopw|", "sysdba")), "ORCL", null, SERVICE);
+        assertEquals("sudopw", l.sudoPassword);
+        assertEquals("", l.password);
+    }
+
     @Test
     void sudoSplitsAtTheFirstBar() throws Exception {
         DbLogin l = DbLogin.of(settings("scott", "ssh|a|b", "oracle"), null, "S", SERVICE);

@@ -134,6 +134,26 @@ class LoginUrlE2E {
         assertEquals("28000", e.getSQLState());
     }
 
+    // ---- internal_logon=sysdba -----------------------------------------------------------------
+
+    @Test
+    void slashWithInternalLogonSysdbaLogsInWithHostAndSid() throws Exception {
+        Properties p = props("/", null);
+        p.setProperty("internal_logon", "sysdba");
+        try (Connection c = DriverManager.getConnection(url("|" + SID, null), p)) {
+            assertTrue(c.isValid(20));
+        }
+    }
+
+    @Test
+    void sysWithInternalLogonSysdbaLogsInWithThePassword() throws Exception {
+        Properties p = withHome(props("sys", SYS_PASSWORD));
+        p.setProperty("internal_logon", "sysdba");
+        try (Connection c = DriverManager.getConnection(url("", SERVICE), p)) {
+            assertTrue(c.isValid(20));
+        }
+    }
+
     // ---- / as sysdba ---------------------------------------------------------------------------
 
     @Test
