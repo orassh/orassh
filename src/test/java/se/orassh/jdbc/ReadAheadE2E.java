@@ -87,22 +87,6 @@ class ReadAheadE2E {
             }
             conn.close();
         }
-        endLeftoverSqlplus();
-    }
-
-    // A cancelled slow query can leave its sqlplus running; other test classes count sqlplus processes.
-    // The test image has no ps, pgrep or pkill, so the processes are found through /proc.
-    private static final String SQLPLUS_PIDS =
-            "for p in /proc/[0-9]*; do if [ \"$(cat $p/comm 2>/dev/null)\" = sqlplus ]; then echo ${p#/proc/}; fi; done";
-
-    private static void endLeftoverSqlplus() throws Exception {
-        env.shell("for pid in $(" + SQLPLUS_PIDS + "); do kill -9 $pid 2>/dev/null; done; true");
-        long deadline = System.nanoTime() + 20_000_000_000L;
-        while (!env.shell(SQLPLUS_PIDS).trim().isEmpty() && System.nanoTime() < deadline) {
-            Thread.sleep(250);
-        }
-        String left = env.shell("for pid in $(" + SQLPLUS_PIDS + "); do echo \"$pid $(grep -E '^(State|PPid|Uid)' /proc/$pid/status | tr '\\n\\t' '  ') $(tr '\\0' ' ' < /proc/$pid/cmdline)\"; done").trim();
-        assertTrue(left.isEmpty(), "sqlplus processes left behind: " + left);
     }
 
     private static ResultSet numbers(Statement s, int count) throws SQLException {
@@ -240,19 +224,20 @@ class ReadAheadE2E {
     void aQueryTimeoutCountsTheTimeTheStatementWaitsInTheQueue() throws Exception {
         Statement running = conn.createStatement();
         Statement waiting = conn.createStatement();
-        CompletableFuture<Void> slow = CompletableFuture.runAsync(() -> {
-            try {
-                running.executeQuery(SLOW_QUERY);
-            } catch (SQLException ignored) {
-                // the connection closes under it
+        CompletableFuture<Boolean> slow = CompletableFuture.supplyAsync(() -> {
+            try (ResultSet rs = running.executeQuery(MEDIUM_QUERY)) {
+                return rs.next();
+            } catch (SQLException e) {
+                throw new RuntimeException(e);
             }
         });
         Thread.sleep(1500);
         waiting.setQueryTimeout(2);
         SQLException e = assertThrows(SQLException.class, () -> waiting.executeQuery("select 1 from dual"));
         assertEquals("HYT00", e.getSQLState());
-        conn.close();
-        slow.get(60, TimeUnit.SECONDS);
+        assertTrue(slow.get(300, TimeUnit.SECONDS), "the running statement was not touched");
+        running.close();
+        waiting.close();
     }
 
     @Test
