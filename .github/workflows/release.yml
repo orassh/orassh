@@ -18,6 +18,8 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
+      - name: Fetch Maven
+        run: .github/scripts/fetch-maven.sh
       # The version is the release tag without the leading "v": v0.1.0 -> 0.1.0.
       - name: Set the version from the tag
         env:
@@ -45,6 +47,8 @@ jobs:
           java-version: '21'
           cache: maven
       - uses: gradle/actions/setup-gradle@v4
+      - name: Fetch Maven
+        run: .github/scripts/fetch-maven.sh
       - name: Set the version from the tag
         env:
           TAG: ${{ github.event.release.tag_name }}
