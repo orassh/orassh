@@ -101,7 +101,7 @@ class ReadAheadE2E {
         while (!env.shell(SQLPLUS_PIDS).trim().isEmpty() && System.nanoTime() < deadline) {
             Thread.sleep(250);
         }
-        String left = env.shell(SQLPLUS_PIDS).trim();
+        String left = env.shell("for pid in $(" + SQLPLUS_PIDS + "); do echo \"$pid $(grep -E '^(State|PPid|Uid)' /proc/$pid/status | tr '\\n\\t' '  ') $(tr '\\0' ' ' < /proc/$pid/cmdline)\"; done").trim();
         assertTrue(left.isEmpty(), "sqlplus processes left behind: " + left);
     }
 
