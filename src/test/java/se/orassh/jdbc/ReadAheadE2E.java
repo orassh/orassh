@@ -90,14 +90,18 @@ class ReadAheadE2E {
         endLeftoverSqlplus();
     }
 
-    // A cancelled slow query can leave its sqlplus running for a while; other test classes count sqlplus processes.
+    // A cancelled slow query can leave its sqlplus running; other test classes count sqlplus processes.
+    // The test image has no ps, pgrep or pkill, so the processes are found through /proc.
+    private static final String SQLPLUS_PIDS =
+            "for p in /proc/[0-9]*; do if [ \"$(cat $p/comm 2>/dev/null)\" = sqlplus ]; then echo ${p#/proc/}; fi; done";
+
     private static void endLeftoverSqlplus() throws Exception {
-        env.shell("pkill -x sqlplus || true");
+        env.shell("for pid in $(" + SQLPLUS_PIDS + "); do kill -9 $pid 2>/dev/null; done; true");
         long deadline = System.nanoTime() + 20_000_000_000L;
-        while (!env.shell("pgrep -x sqlplus || true").trim().isEmpty() && System.nanoTime() < deadline) {
+        while (!env.shell(SQLPLUS_PIDS).trim().isEmpty() && System.nanoTime() < deadline) {
             Thread.sleep(250);
         }
-        String left = env.shell("ps -eo pid,ppid,stat,args | grep '[s]qlplus' || true").trim();
+        String left = env.shell(SQLPLUS_PIDS).trim();
         assertTrue(left.isEmpty(), "sqlplus processes left behind: " + left);
     }
 
