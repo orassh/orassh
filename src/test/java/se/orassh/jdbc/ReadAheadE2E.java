@@ -219,4 +219,59 @@ class ReadAheadE2E {
         assertEquals("08003", e.getSQLState());
         slow.get(60, TimeUnit.SECONDS);
     }
+
+    @Test
+    void aQueryTimeoutCountsTheTimeTheStatementWaitsInTheQueue() throws Exception {
+        Statement running = conn.createStatement();
+        Statement waiting = conn.createStatement();
+        CompletableFuture<Void> slow = CompletableFuture.runAsync(() -> {
+            try {
+                running.executeQuery(SLOW_QUERY);
+            } catch (SQLException ignored) {
+                // the connection closes under it
+            }
+        });
+        Thread.sleep(1500);
+        waiting.setQueryTimeout(2);
+        SQLException e = assertThrows(SQLException.class, () -> waiting.executeQuery("select 1 from dual"));
+        assertEquals("HYT00", e.getSQLState());
+        conn.close();
+        slow.get(60, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void maxRowsStillCutsTheResultAfterTheRestWasReadAway() throws Exception {
+        try (Statement s1 = conn.createStatement(); Statement s2 = conn.createStatement()) {
+            s1.setMaxRows(700);
+            ResultSet first = numbers(s1, 2000);
+            assertTrue(first.next());
+            try (ResultSet other = s2.executeQuery("select 'other' from dual")) {
+                assertTrue(other.next());
+            }
+            int rows = 1;
+            while (first.next()) {
+                rows++;
+                assertEquals(rows, first.getInt(1));
+            }
+            assertEquals(700, rows);
+        }
+    }
+
+    @Test
+    void aHalfReadResultCanBeClosedAfterTheRestWasReadAwayAndTheConnectionStillWorks() throws Exception {
+        try (Statement s1 = conn.createStatement(); Statement s2 = conn.createStatement()) {
+            ResultSet first = numbers(s1, 5000);
+            assertTrue(first.next());
+            try (ResultSet other = s2.executeQuery("select 7 from dual")) {
+                assertTrue(other.next());
+                assertEquals(7, other.getInt(1));
+            }
+            first.close();
+            assertTrue(first.isClosed());
+            try (ResultSet again = s2.executeQuery("select 8 from dual")) {
+                assertTrue(again.next());
+                assertEquals(8, again.getInt(1));
+            }
+        }
+    }
 }
