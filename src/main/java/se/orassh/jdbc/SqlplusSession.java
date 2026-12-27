@@ -7,7 +7,6 @@ import com.jcraft.jsch.Session;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.util.List;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
@@ -31,12 +30,13 @@ final class SqlplusSession implements AutoCloseable {
     /** What statements talk to: the channel itself, or the channel with its lines traced. */
     private final LineChannel lines;
     private final ConnectionLog log;
-    private final Semaphore gate = new Semaphore(1, true);
+    private final StatementQueue queue = new StatementQueue();
+    private final RowSpools spools;
     private final AtomicLong ids = new AtomicLong();
     /** Unguessable per session, so that data in a result cannot pose as a marker. */
     private final String nonce = Nonce.next();
     private final Execution.Host host = new Execution.Host() {
-        @Override public void statementDone() { gate.release(); }
+        @Override public void statementDone() { queue.release(); }
         @Override public void abandonSession() { close(); }
         @Override public boolean isSessionClosed() { return closed; }
     };
@@ -46,6 +46,7 @@ final class SqlplusSession implements AutoCloseable {
         this.ssh = ssh;
         this.channel = channel;
         this.log = log;
+        this.spools = RowSpools.standard();
         this.lines = log.enabled(LogLevel.TRACE) ? new LoggingLineChannel(channel, log) : channel;
     }
 
@@ -126,24 +127,30 @@ final class SqlplusSession implements AutoCloseable {
         return fetchSize <= 0 ? MAX_FETCH : Math.min(fetchSize, MAX_FETCH);
     }
 
-    /**
-     * Starts a statement. Only one runs at a time: this waits (up to {@code waitMillis}, 0 for ever)
-     * until the previous one is read to the end or closed.
-     */
+    /** A place in the queue for the next statement; gives up after {@code timeoutMillis} (0 waits for ever). */
+    StatementQueue.Wait newWait(long timeoutMillis) {
+        return queue.newWait(timeoutMillis);
+    }
+
+    /** Tells the queue that a half-read result keeps the session, so a waiting statement may ask it to read ahead. */
+    void holding(StatementQueue.Holder holder) {
+        queue.holding(holder);
+    }
+
+    RowSpools spools() {
+        return spools;
+    }
+
     Execution begin(SqlText text, int fetchRows, long waitMillis) throws SQLException {
-        try {
-            if (waitMillis > 0) {
-                if (!gate.tryAcquire(waitMillis, TimeUnit.MILLISECONDS)) {
-                    throw new java.sql.SQLTimeoutException(
-                            "Timed out waiting for the previous statement on this connection", "HYT00");
-                }
-            } else {
-                gate.acquire();
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new SQLException("Interrupted while waiting for the connection", SqlStates.LOST, e);
-        }
+        return begin(text, fetchRows, queue.newWait(waitMillis));
+    }
+
+    /**
+     * Starts a statement. Only one runs at a time, in the order they asked: this waits until the
+     * statement before is read to the end or closed, or until {@code wait} is cancelled or times out.
+     */
+    Execution begin(SqlText text, int fetchRows, StatementQueue.Wait wait) throws SQLException {
+        queue.acquire(wait);
         try {
             if (!isAlive()) {
                 throw new SQLException("The connection to sqlplus is closed or lost", closed ? "08003" : SqlStates.LOST);
@@ -158,7 +165,7 @@ final class SqlplusSession implements AutoCloseable {
             e.start(text, rowsPerFetch(fetchRows));
             return e;
         } catch (SQLException | RuntimeException e) {
-            gate.release();
+            queue.release();
             throw e;
         }
     }
@@ -206,11 +213,10 @@ final class SqlplusSession implements AutoCloseable {
             return false;
         }
         try {
-            if (!gate.tryAcquire(timeoutMillis, TimeUnit.MILLISECONDS)) {
-                return isAlive();
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            queue.acquire(queue.newPatientWait(timeoutMillis));
+        } catch (java.sql.SQLTimeoutException busy) {
+            return isAlive();
+        } catch (SQLException e) {
             return false;
         }
         try {
@@ -223,7 +229,7 @@ final class SqlplusSession implements AutoCloseable {
         } catch (SQLException e) {
             return false;
         } finally {
-            gate.release();
+            queue.release();
         }
     }
 
@@ -249,6 +255,8 @@ final class SqlplusSession implements AutoCloseable {
             return false;
         }
         closed = true;
+        queue.close();
+        spools.closeAll();
         channel.abandon();
         try {
             if (channel.isOpen() && !channel.hasEnded()) {
