@@ -40,7 +40,7 @@ final class ColumnLookup {
     }
 
     /** The columns of the query's table by name, or an empty map when the query is not a simple one or the lookup fails. */
-    static Map<String, ColumnInfo> load(OrasshConnection connection, String sql) {
+    static Map<String, ColumnInfo> load(OrasshConnection connection, String sql, StatementQueue.Wait wait) {
         String[] table = tableOf(sql);
         if (table == null) {
             return new HashMap<>();
@@ -50,7 +50,7 @@ final class ColumnLookup {
                 + " FROM ALL_TAB_COLUMNS WHERE OWNER = " + owner + " AND TABLE_NAME = " + CatalogLiteral.of(table[1]);
         Map<String, ColumnInfo> columns = new HashMap<>();
         try {
-            List<String[]> rows = connection.queryRows(query);
+            List<String[]> rows = connection.queryRows(query, wait);
             for (String[] r : rows) {
                 columns.put(r[0], ColumnInfo.fromCatalog(r[1], intOf(r[2]), intOf(r[3]), intOf(r[4]), intOf(r[5]),
                         !"N".equals(r[6]), table[1], r[7]));

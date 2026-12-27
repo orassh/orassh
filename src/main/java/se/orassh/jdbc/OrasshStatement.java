@@ -13,8 +13,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * A statement that sends its SQL to {@code sqlplus}. The connection runs one statement at a time:
- * a new one waits until the one before it is read to the end or closed.
+ * A statement that sends its SQL to {@code sqlplus}. The connection runs one statement at a time,
+ * in the order they came: a new one waits for its turn, and a half-read result in front of it is
+ * read away so that it comes.
  */
 class OrasshStatement extends UnsupportedStatement {
 
@@ -32,6 +33,8 @@ class OrasshStatement extends UnsupportedStatement {
     private final OrasshConnection connection;
     private final SqlplusSession session;
     private volatile Execution running;
+    /** The place in the connection's queue while this statement waits for its turn. */
+    private volatile StatementQueue.Wait waiting;
     private ScheduledFuture<?> timeoutTask;
     private OrasshResultSet resultSet;
     private long updateCount = -1;
@@ -42,6 +45,8 @@ class OrasshStatement extends UnsupportedStatement {
     private boolean closeOnCompletion;
     /** False for the driver's own catalog queries, so they do not look up their own columns. */
     boolean lookupColumns = true;
+    /** A place in the queue that the caller already holds (the column lookup of another statement), or null. */
+    StatementQueue.Wait presetWait;
 
     OrasshStatement(OrasshConnection connection, SqlplusSession session) {
         this.connection = connection;
@@ -137,9 +142,17 @@ class OrasshStatement extends UnsupportedStatement {
     private void run(SqlText text) throws SQLException {
         closeResultSet();
         updateCount = -1;
-        java.util.Map<String, ColumnInfo> columns = lookupColumns && text.kind == SqlText.Kind.QUERY
-                ? ColumnLookup.load(connection, text.sql) : null;
-        Execution exec = session.begin(text, fetchSize, queryTimeout * 1000L);
+        StatementQueue.Wait wait = presetWait != null ? presetWait : session.newWait(queryTimeout * 1000L);
+        Execution exec;
+        java.util.Map<String, ColumnInfo> columns;
+        waiting = wait; // cancel() reaches the statement while it waits, also for its column lookup
+        try {
+            columns = lookupColumns && text.kind == SqlText.Kind.QUERY
+                    ? ColumnLookup.load(connection, text.sql, wait) : null;
+            exec = session.begin(text, fetchSize, wait);
+        } finally {
+            waiting = null;
+        }
         running = exec;
         if (queryTimeout > 0) {
             timeoutTask = TIMER.schedule(() -> {
@@ -159,8 +172,10 @@ class OrasshStatement extends UnsupportedStatement {
                 exec.throwError(out);
                 List<String> rows = showRows(out);
                 exec.replay(rows.subList(1, rows.size()));
-                resultSet = new OrasshResultSet(exec, this, rows.get(0), fetchSize, maxRows, this::done, null);
+                resultSet = new OrasshResultSet(exec, this, rows.get(0), fetchSize, maxRows, this::done, null,
+                        session.spools());
                 handedOver = true;
+                session.holding(resultSet);
             } else if (text.kind == SqlText.Kind.QUERY) {
                 if (first != null && !first.startsWith("\"")) {
                     List<String> out = new ArrayList<>();
@@ -170,8 +185,10 @@ class OrasshStatement extends UnsupportedStatement {
                     exec.throwError(out);
                     throw new SQLException("sqlplus gave no result: " + String.join(" ", out), "HY000");
                 }
-                resultSet = new OrasshResultSet(exec, this, first, fetchSize, maxRows, this::done, columns);
+                resultSet = new OrasshResultSet(exec, this, first, fetchSize, maxRows, this::done, columns,
+                        session.spools());
                 handedOver = true;
+                session.holding(resultSet);
             } else {
                 List<String> out = new ArrayList<>();
                 for (String l = first; l != null; l = exec.next()) {
@@ -220,6 +237,10 @@ class OrasshStatement extends UnsupportedStatement {
     @Override
     public void cancel() throws SQLException {
         checkOpen();
+        StatementQueue.Wait w = waiting;
+        if (w != null) {
+            w.cancel(); // leaves the queue; what is running is not touched
+        }
         Execution e = running;
         if (e != null) {
             e.cancel();
@@ -232,6 +253,10 @@ class OrasshStatement extends UnsupportedStatement {
             return;
         }
         closed = true;
+        StatementQueue.Wait w = waiting;
+        if (w != null) {
+            w.cancel();
+        }
         closeResultSet();
     }
 

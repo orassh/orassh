@@ -198,9 +198,15 @@ final class OrasshConnection implements Connection {
 
     /** Runs a query of the driver's own and reads every row as text, so nothing is left open. */
     java.util.List<String[]> queryRows(String sql) throws SQLException {
+        return queryRows(sql, null);
+    }
+
+    /** Like {@link #queryRows(String)}, waiting for its turn in the place {@code wait} gives (null: a new place). */
+    java.util.List<String[]> queryRows(String sql, StatementQueue.Wait wait) throws SQLException {
         open();
         OrasshStatement st = new OrasshStatement(this, session);
         st.lookupColumns = false;
+        st.presetWait = wait;
         try (java.sql.ResultSet rs = st.executeQuery(sql)) {
             int n = rs.getMetaData().getColumnCount();
             java.util.List<String[]> rows = new java.util.ArrayList<>();

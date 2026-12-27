@@ -332,21 +332,41 @@ The result is read as it is needed. Each batch is `min(fetchSize, 500)` rows,
 and 500 when no fetch size is set (0): a lower value is followed, a higher
 one stops at 500. The number is sent to `sqlplus` as `SET ARRAYSIZE` before
 the query, and `sqlplus` is held back while the driver has that many lines
-waiting, so a big result is never held in memory. `ResultSet.getFetchSize()`
+waiting, so a big result is not held in memory (except when the rest of it is
+read away for a waiting statement, see below). `ResultSet.getFetchSize()`
 returns the size in use.
 
 ### One statement at a time
 
-A `sqlplus` session has one active statement. A new statement on the same
-`Connection` waits until the one before it is read to the end or closed
-(also from another thread), and everything stays in the same session and
-transaction. Do not open a second statement on one thread before the first
-`ResultSet` is read or closed: it waits for ever.
+A `sqlplus` session runs one statement at a time, and everything stays in the
+same session and transaction. Statements on one `Connection` go through a
+queue in the order they came, also the driver's own commands (`commit`,
+`rollback`, `set autocommit`) and the metadata queries.
+
+A half-read `ResultSet` does not hold the queue up. When another statement
+is waiting, the driver reads the rest of the open result away (in the
+background) and lets the next statement run. The open `ResultSet` is read on
+as usual, with the same rows in the same order. Without a waiting statement
+nothing changes: the result is fetched in batches as above. Another thread
+can read the result while the rest is read away; no row is lost or repeated.
+
+The rows that are read away are kept in memory up to 8 Mi characters of row
+text per result (about 16 MiB). Above that they go to a temporary file on the
+client, in the directory `java.io.tmpdir`, that only the user can read. The
+file is deleted when the result is read to the end or closed, and when the
+connection is closed.
+
+A statement that waits can be cancelled: `Statement.cancel()` makes it leave
+the queue with an `SQLException` (`HY008`) and does not touch the statement
+that is running. `setQueryTimeout` counts the waiting time too (an
+`SQLTimeoutException`). `Connection.close()` wakes every statement that
+waits with an `SQLException` (`08003`).
 
 `Statement.cancel()`, `setQueryTimeout` (an `SQLTimeoutException`) and
-`close()` on a half-read `ResultSet` interrupt the statement with Ctrl-C.
-`sqlplus` answers `ORA-01013`, the driver reads away the rest of the output,
-and the session is ready for the next statement.
+`close()` on a result that is half read, also while its rest is read away,
+interrupt the statement with Ctrl-C. `sqlplus` answers `ORA-01013`, the
+driver reads away the rest of the output, and the session is ready for the
+next statement. A waiting statement then comes through.
 
 ## Metadata
 
