@@ -12,6 +12,13 @@ to the database listener is needed.
 Early development. Version 0.1 is the first release: a standalone jar
 you add to a database client (see [Download](#download)).
 
+New in 0.1.2:
+
+- A half-read result no longer blocks the next statement, and a statement
+  waiting in the queue can be cancelled.
+- `host|SID/container` with `/ as sysdba` selects the container.
+- `internal_logon=sysdba` is accepted as the sysdba role.
+
 New in 0.1.1:
 
 - `oraenv` runs for the SID in the URL (`host|SID/servicename`).
@@ -27,7 +34,7 @@ its SSH library inside, and `orassh-<version>.zip`, the
 nothing else. Download it from the [Releases](https://github.com/orassh/orassh/releases)
 page, or with `curl`:
 
-    curl -LO https://github.com/orassh/orassh/releases/download/v0.1.1/orassh-0.1.1.jar
+    curl -LO https://github.com/orassh/orassh/releases/download/v0.1.2/orassh-0.1.2.jar
 
 Then add it to your database client as described in
 [Using orassh in a database client](#using-orassh-in-a-database-client).
@@ -430,7 +437,7 @@ in that directory (JDK 21).
 ## Using orassh in a database client
 
 Download `orassh-<version>.jar` from the [Releases](https://github.com/orassh/orassh/releases)
-page (for example `https://github.com/orassh/orassh/releases/download/v0.1.1/orassh-0.1.1.jar`),
+page (for example `https://github.com/orassh/orassh/releases/download/v0.1.2/orassh-0.1.2.jar`),
 or build it with `./mvnw package`: `target/orassh-<version>.jar`
 holds the driver and its one dependency.
 
