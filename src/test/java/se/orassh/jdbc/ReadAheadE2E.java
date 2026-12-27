@@ -87,6 +87,16 @@ class ReadAheadE2E {
             }
             conn.close();
         }
+        endLeftoverSqlplus();
+    }
+
+    // A cancelled slow query can leave its sqlplus running for a while; other test classes count sqlplus processes.
+    private static void endLeftoverSqlplus() throws Exception {
+        env.shell("pkill -x sqlplus || true");
+        long deadline = System.nanoTime() + 20_000_000_000L;
+        while (!env.shell("pgrep -x sqlplus || true").trim().isEmpty() && System.nanoTime() < deadline) {
+            Thread.sleep(250);
+        }
     }
 
     private static ResultSet numbers(Statement s, int count) throws SQLException {
