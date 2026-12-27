@@ -134,10 +134,105 @@ class LoginUrlE2E {
         assertEquals("28000", e.getSQLState());
     }
 
+    // ---- internal_logon=sysdba -----------------------------------------------------------------
+
+    @Test
+    void slashWithInternalLogonSysdbaLogsInWithHostAndSid() throws Exception {
+        Properties p = props("/", null);
+        p.setProperty("internal_logon", "sysdba");
+        try (Connection c = DriverManager.getConnection(url("|" + SID, null), p)) {
+            assertTrue(c.isValid(20));
+        }
+    }
+
+    @Test
+    void sysWithInternalLogonSysdbaLogsInWithThePassword() throws Exception {
+        Properties p = withHome(props("sys", SYS_PASSWORD));
+        p.setProperty("internal_logon", "sysdba");
+        try (Connection c = DriverManager.getConnection(url("", SERVICE), p)) {
+            assertTrue(c.isValid(20));
+        }
+    }
+
+    @Test
+    void internalLogonIsCaseInsensitive() throws Exception {
+        Properties p = props("/", null);
+        p.setProperty("internal_logon", "SysDBA");
+        try (Connection c = DriverManager.getConnection(url("|" + SID, null), p)) {
+            assertTrue(c.isValid(20));
+        }
+    }
+
+    @Test
+    void internalLogonInTheUrlLogsInLikeTheProperty() throws Exception {
+        try (Connection c = DriverManager.getConnection(url("|" + SID, null) + "?internal_logon=sysdba",
+                props("/", null))) {
+            assertTrue(c.isValid(20));
+        }
+    }
+
+    @Test
+    void internalLogonSysdbaTogetherWithAsSysdbaLogsIn() throws Exception {
+        Properties p = props("/ as sysdba", null);
+        p.setProperty("internal_logon", "sysdba");
+        try (Connection c = DriverManager.getConnection(url("|" + SID, null), p)) {
+            assertTrue(c.isValid(20));
+        }
+    }
+
+    @Test
+    void emptyInternalLogonCountsAsMissingForAnOrdinaryUser() throws Exception {
+        Properties p = props(DB_USER, DB_PASSWORD);
+        p.setProperty("internal_logon", "");
+        try (Connection c = DriverManager.getConnection(url("|" + SID, SERVICE), p)) {
+            assertTrue(c.isValid(20));
+        }
+    }
+
+    @Test
+    void internalLogonSysoperIsRefused() {
+        Properties p = withHome(props("sys", SYS_PASSWORD));
+        p.setProperty("internal_logon", "sysoper");
+        SQLException e = failure(url("", SERVICE), p);
+        assertEquals("08001", e.getSQLState());
+        assertTrue(e.getMessage().contains("sysoper"), e.getMessage());
+    }
+
+    @Test
+    void slashWithoutRoleIsRefusedWithAHint() {
+        SQLException e = failure(url("|" + SID, null), props("/", null));
+        assertEquals("08001", e.getSQLState());
+        assertTrue(e.getMessage().contains("/ as sysdba"), e.getMessage());
+    }
+
+    @Test
+    void slashWithEmptyInternalLogonIsRefused() {
+        Properties p = props("/", null);
+        p.setProperty("internal_logon", "");
+        SQLException e = failure(url("|" + SID, null), p);
+        assertEquals("08001", e.getSQLState());
+    }
+
+    @Test
+    void slashWithInternalLogonSysdbaWithoutSidIsRefused() {
+        Properties p = props("/", null);
+        p.setProperty("internal_logon", "sysdba");
+        SQLException e = failure(url("", null), p);
+        assertEquals("08001", e.getSQLState());
+    }
+
+    @Test
+    void ordinaryUserWithInternalLogonSysdbaIsRefusedByTheDatabase() {
+        Properties p = withHome(props(DB_USER, DB_PASSWORD));
+        p.setProperty("internal_logon", "sysdba");
+        SQLException e = failure(url("", SERVICE), p);
+        assertEquals("28000", e.getSQLState());
+    }
+
     // ---- / as sysdba ---------------------------------------------------------------------------
 
     @Test
-    void slashAsSysdbaLogsInOnTheHostWithoutAPassword() throws Exception {
+    void slashAsSysdbaLogsInOnTheHostWithoutAPassword()throws Exception {
         try (Connection c = DriverManager.getConnection(url("|" + SID, null), props("/ as sysdba", null))) {
             assertTrue(c.isValid(20));
         }

@@ -1,3 +1,6 @@
 # JSch (inside the bundled driver jar) has an optional unix-socket class that needs a library
 # the driver does not use: it is never loaded.
 se.orassh.jdbc:.*Package 'org\.newsclub' is not found.*
+# JSch ships Java 11+ classes in META-INF/versions (a multi-release jar). The verifier now and then
+# reads only the base classes and reports the versioned ones as unresolved. The IDE runs on Java 21, where they resolve.
+se.orassh.jdbc:.*unresolved .*com\.jcraft\.jsch\..*

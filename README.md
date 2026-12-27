@@ -94,8 +94,18 @@ Examples:
 | `sys as sysdba` | `tiger` | `CONNECT sys/"tiger"@//localhost/svc AS SYSDBA` |
 | `/ as sysdba` | empty | `CONNECT / AS SYSDBA` |
 | `/ as sysdba` with `host\|SID/PDB1` | empty | `CONNECT / AS SYSDBA`, then `ALTER SESSION SET CONTAINER=PDB1` |
+| `/` with `internal_logon=sysdba` | empty | `CONNECT / AS SYSDBA` (same as `/ as sysdba`) |
+| `sys` with `internal_logon=sysdba` | `tiger` | `CONNECT sys/"tiger"@//localhost/svc AS SYSDBA` |
 
 - `as sysdba` is recognised at the end of the user name, in any case.
+- The property `internal_logon=sysdba` (any case) means the same as `as sysdba`
+  at the end of the user name. It is what database clients such as the
+  IntelliJ database tool send when you choose the role *sysdba* and type `/`
+  as the user. It may be given in the URL or in `Properties`, and together
+  with `as sysdba` in the user name. An empty value counts as missing. Other
+  roles, such as `sysoper`, are refused with an `SQLException`.
+- The user `/` without the role is refused: use `/ as sysdba` or
+  `internal_logon=sysdba`. The password may be empty for `/` with the role.
 - `/ as sysdba` needs the form `host|SID` or `host|SID/container`, and the
   user on the server (or the `sudo` user) must be in the `dba` group. With a
   container name the session is moved there right after login, before the
@@ -188,6 +198,7 @@ both places, the `Properties` value wins. Unknown properties are rejected
 | `ssh.agent` | `yes`: also offer the keys in the ssh-agent at `SSH_AUTH_SOCK` (before the default key files, after `ssh.keyFile`; needs Java 16 or later); `no`: only key files and password | `yes` |
 | `ssh.strictHostKey` | `yes`: the host must be in `~/.ssh/known_hosts`; `no`: accept any host key | `yes` |
 | `dbType` | `service` or `tns` | `service` |
+| `internal_logon` | Role for the login: `sysdba` (see above); same as `as sysdba` in the user name | none |
 | `sudo` | User that `oraenv` and `sqlplus` run as | none |
 | `sqlplus.path` | Path to `sqlplus` on the host | `sqlplus` (from `PATH`, or `$ORACLE_HOME/bin` when `env.ORACLE_HOME` is set) |
 | `log.level` | `off`, `error`, `info`, `debug` or `trace`; see [Logging](#logging) | `off` |
@@ -444,7 +455,7 @@ With `sudo` set, the *Password* field holds two passwords,
 `sudopassword|databasepassword`: see [sudo](#sudo).
 
 The client template covers the usual case, a service name. A SID
-(`host|SID/servicename`) and the user `/ as sysdba` (`host|SID`, `host|SID/container`) need a full
+(`host|SID/servicename`) and the user `/ as sysdba` or `/` with the role *sysdba* (`host|SID`, `host|SID/container`) need a full
 URL as described in [Connection URL](#connection-url), not the client
 template.
 

@@ -8,7 +8,7 @@ import static se.orassh.jdbc.ConnectionUrl.SQLSTATE;
 import static se.orassh.jdbc.ConnectionUrl.invalid;
 
 /**
- * The database login: user (with a trailing {@code as sysdba} recognised) and password
+ * The database login: user (with a trailing {@code as sysdba} or the {@code internal_logon=sysdba} property recognised) and password
  * (with {@code sudo}, stacked as {@code sudopassword|databasepassword}, split at the first bar).
  */
 final class DbLogin {
@@ -40,8 +40,11 @@ final class DbLogin {
     static DbLogin of(ConnectionSettings settings, String sid, String service,
                       ConnectionUrl.DbType dbType) throws SQLException {
         String rawUser = requireUser(settings);
-        boolean sysdba = endsWithAsSysdba(rawUser);
-        String user = sysdba ? stripAsSysdba(rawUser) : rawUser.trim();
+        boolean roleSysdba = internalLogonIsSysdba(settings.get("internal_logon"));
+        boolean suffixSysdba = endsWithAsSysdba(rawUser);
+        boolean sysdba = suffixSysdba || roleSysdba;
+        String user = suffixSysdba ? stripAsSysdba(rawUser) : rawUser.trim();
+        checkSlashHasRole(user, sysdba);
         boolean osAuth = sysdba && user.equals("/");
 
         checkForm(osAuth, sid, service, dbType);
@@ -58,6 +61,23 @@ final class DbLogin {
             throw new SQLException("Missing property: user", SQLSTATE);
         }
         return rawUser;
+    }
+
+    /** The {@code internal_logon} property: empty or missing is no role, {@code sysdba} (any case) is the only role. */
+    private static boolean internalLogonIsSysdba(String role) throws SQLException {
+        if (role == null || role.trim().isEmpty()) {
+            return false;
+        }
+        if (!role.trim().equalsIgnoreCase("sysdba")) {
+            throw new SQLException("internal_logon must be sysdba, was \"" + role.trim() + "\"", SQLSTATE);
+        }
+        return true;
+    }
+
+    private static void checkSlashHasRole(String user, boolean sysdba) throws SQLException {
+        if (user.equals("/") && !sysdba) {
+            throw new SQLException("The user \"/\" must be \"/ as sysdba\" or have internal_logon=sysdba", SQLSTATE);
+        }
     }
 
     private static boolean endsWithAsSysdba(String rawUser) {

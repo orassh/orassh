@@ -70,6 +70,9 @@ public final class DriverProperties {
                     "service", "tns"),
             new Property("sudo",
                     "User that oraenv and sqlplus run as, with sudo -iu. The password is then \"sudopassword|databasepassword\".", null),
+            new Property("internal_logon",
+                    "Role for the login: sysdba. Same as \"as sysdba\" at the end of the user name; "
+                            + "the user \"/\" with this role is \"/ as sysdba\".", null, "sysdba"),
             new Property("sqlplus.path",
                     "Path to sqlplus on the host.", "sqlplus"),
             new Property("log.level",
