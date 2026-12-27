@@ -436,7 +436,7 @@ class SqlE2E {
     // ---- one statement at a time, cancel, timeout, close --------------------------------------
 
     @Test
-    void secondQueryWaitsUntilTheFirstResultIsClosed() throws Exception {
+    void secondQueryComesThroughWhileTheFirstResultIsHalfRead() throws Exception {
         Statement s1 = conn.createStatement();
         ResultSet rs1 = s1.executeQuery("select level n from dual connect by level <= 3000");
         assertTrue(rs1.next());
@@ -447,10 +447,13 @@ class SqlE2E {
                 return "error " + e;
             }
         });
-        Thread.sleep(2000);
-        assertFalse(second.isDone(), "the second query ran while the first result was still open");
-        rs1.close();
-        assertEquals("second", second.get(30, TimeUnit.SECONDS));
+        assertEquals("second", second.get(60, TimeUnit.SECONDS));
+        int rows = 1;
+        while (rs1.next()) {
+            rows++;
+            assertEquals(rows, rs1.getInt(1));
+        }
+        assertEquals(3000, rows);
         s1.close();
     }
 

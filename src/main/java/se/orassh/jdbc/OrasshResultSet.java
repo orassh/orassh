@@ -9,6 +9,8 @@ import java.sql.Statement;
 import java.sql.Time;
 import java.sql.Timestamp;
 import java.sql.Types;
+import java.io.IOException;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
 
 /**
@@ -17,7 +19,7 @@ import java.util.regex.Pattern;
  * held in memory. A column's type is taken from the first row: unquoted output is a number, quoted
  * output that looks like {@code YYYY-MM-DD HH24:MI:SS[.FF]} is a timestamp, anything else is text.
  */
-final class OrasshResultSet extends UnsupportedResultSet {
+final class OrasshResultSet extends UnsupportedResultSet implements StatementQueue.Holder {
 
     private static final Pattern TIMESTAMP = Pattern.compile("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?");
 
@@ -34,10 +36,19 @@ final class OrasshResultSet extends UnsupportedResultSet {
     private int[] longest;
     private int[] mostDecimals;
 
+    /** Held while rows are read, so that a reader and the thread that reads the rest away take turns. */
+    private final ReentrantLock reading = new ReentrantLock(true);
+    private final RowSpools spools;
+    private RowSpool spool;
+    private SQLException spillError;
+    private volatile boolean spilling;
+    private volatile boolean spillRequested;
+    private volatile boolean closing;
+
     private CsvRow pending;
     private CsvRow current;
-    private boolean closed;
-    private boolean exhausted;
+    private volatile boolean closed;
+    private volatile boolean exhausted;
     private boolean wasNull;
     private int rowsInPage;
     private long rowNumber;
@@ -46,6 +57,13 @@ final class OrasshResultSet extends UnsupportedResultSet {
     OrasshResultSet(Execution exec, OrasshStatement statement, String headerLine,
                     int fetchSize, int maxRows, Runnable onDone,
                     java.util.Map<String, ColumnInfo> catalog) throws SQLException {
+        this(exec, statement, headerLine, fetchSize, maxRows, onDone, catalog, RowSpools.standard());
+    }
+
+    OrasshResultSet(Execution exec, OrasshStatement statement, String headerLine,
+                    int fetchSize, int maxRows, Runnable onDone,
+                    java.util.Map<String, ColumnInfo> catalog, RowSpools spools) throws SQLException {
+        this.spools = spools;
         this.exec = exec;
         this.catalog = catalog == null ? java.util.Collections.emptyMap() : catalog;
         this.statement = statement;
@@ -93,10 +111,36 @@ final class OrasshResultSet extends UnsupportedResultSet {
 
     /** The next row, or null at the end. */
     private CsvRow read() throws SQLException {
+        String text = readText();
+        if (text == null) {
+            return null;
+        }
+        CsvRow row = CsvRow.parse(text);
+        observe(row);
+        return row;
+    }
+
+    private String readText() throws SQLException {
+        if (spool != null) {
+            return readSpooled();
+        }
+        try {
+            String text = fetchText();
+            if (text == null) {
+                exhausted = true;
+            }
+            return text;
+        } catch (SQLException e) {
+            exhausted = true;
+            throw e;
+        }
+    }
+
+    /** The text of the next row from sqlplus, or null at the end. */
+    private String fetchText() throws SQLException {
         while (true) {
             String line = exec.next();
             if (line == null) {
-                exhausted = true;
                 finish();
                 return null;
             }
@@ -107,7 +151,6 @@ final class OrasshResultSet extends UnsupportedResultSet {
                     // nothing: the rest of the output is of no use
                 }
                 finish();
-                exhausted = true;
                 throw error;
             }
             if (rowsInPage == SqlplusSession.PAGE_SIZE) {
@@ -128,10 +171,109 @@ final class OrasshResultSet extends UnsupportedResultSet {
                 text = text + "\n" + more;
             }
             rowsInPage++;
-            CsvRow row = CsvRow.parse(text);
-            observe(row);
-            return row;
+            return text;
         }
+    }
+
+    /** The next row that was read away, or what ended the result when they are used up. */
+    private String readSpooled() throws SQLException {
+        String text;
+        try {
+            text = spool.poll();
+        } catch (IOException e) {
+            releaseSpool();
+            exhausted = true;
+            throw new SQLException("Could not read the rows that were set aside: " + e.getMessage(), "HY000", e);
+        }
+        if (text != null) {
+            return text;
+        }
+        exhausted = true;
+        releaseSpool();
+        SQLException error = spillError;
+        spillError = null;
+        if (error != null) {
+            throw error;
+        }
+        return null;
+    }
+
+    private void releaseSpool() {
+        RowSpool s = spool;
+        if (s != null) {
+            s.close();
+        }
+    }
+
+    // ---- reading the rest away ----------------------------------------------------------------
+
+    /** The execution behind the result, for tests that cancel it. */
+    Execution exec() { return exec; }
+
+    @Override
+    public boolean isOver() {
+        return closed || exhausted;
+    }
+
+    /** Starts reading the rest of the result into a spool, so that the next statement can run. */
+    @Override
+    public void requestSpill() {
+        if (spillRequested || isOver()) {
+            return;
+        }
+        spillRequested = true;
+        Thread t = new Thread(this::spill, "orassh-read-ahead");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void spill() {
+        spilling = true; // before the lock: close() cancels the read-ahead only if it sees this
+        reading.lock();
+        try {
+            if (closed || exhausted || spool != null) {
+                return;
+            }
+            RowSpool rows = spools.create();
+            boolean kept = fillSpool(rows);
+            if (kept) {
+                spool = rows;
+            } else {
+                rows.close();
+            }
+            finish(); // releases the session; a result that was not read to its end is cancelled here
+        } finally {
+            spilling = false;
+            reading.unlock();
+        }
+    }
+
+    /** Reads rows into the spool until the result ends; false when the result was closed meanwhile. */
+    private boolean fillSpool(RowSpool rows) {
+        long left = rowsLeft();
+        try {
+            while (left > 0 && !closing) {
+                String text = fetchText();
+                if (text == null) {
+                    break;
+                }
+                rows.add(text);
+                left--;
+            }
+        } catch (SQLException e) {
+            spillError = e;
+        } catch (IOException | RuntimeException e) {
+            spillError = new SQLException("Could not set aside the rest of the result: " + e.getMessage(), "HY000", e);
+        }
+        return !closing;
+    }
+
+    /** How many more rows the reader can ask for, counting the one that is already read ahead. */
+    private long rowsLeft() {
+        if (maxRows <= 0) {
+            return Long.MAX_VALUE;
+        }
+        return Math.max(0, maxRows - rowNumber - (pending != null ? 1 : 0));
     }
 
     /** Remembers how wide the values are, for the column sizes when the catalog does not tell. */
@@ -160,10 +302,20 @@ final class OrasshResultSet extends UnsupportedResultSet {
 
     @Override
     public boolean next() throws SQLException {
+        reading.lock();
+        try {
+            return advance();
+        } finally {
+            reading.unlock();
+        }
+    }
+
+    private boolean advance() throws SQLException {
         checkOpen();
         if (maxRows > 0 && rowNumber >= maxRows) {
             current = null;
             exhausted = true;
+            releaseSpool();
             finish();
             return false;
         }
@@ -182,10 +334,20 @@ final class OrasshResultSet extends UnsupportedResultSet {
         if (closed) {
             return;
         }
-        closed = true;
-        current = null;
-        pending = null;
-        finish();
+        closing = true;
+        if (spilling) {
+            exec.cancel(); // the thread reading the rest away stops at the cancel marker
+        }
+        reading.lock();
+        try {
+            closed = true;
+            current = null;
+            pending = null;
+            releaseSpool();
+            finish();
+        } finally {
+            reading.unlock();
+        }
     }
 
     @Override public boolean isClosed() { return closed; }
