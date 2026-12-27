@@ -32,6 +32,10 @@ class ReadAheadE2E {
     private static final String SLOW_QUERY =
             "select count(*) from all_objects a, all_objects b, all_objects c";
 
+    // Long enough to still run when the second statement is cancelled, short enough to finish in the test.
+    private static final String MEDIUM_QUERY =
+            "select count(*) from all_objects a, all_objects b, (select level n from dual connect by level <= 30) c";
+
     private static TestEnvironment env;
     private static Path keyDir;
     private static Path keyFile;
@@ -165,7 +169,7 @@ class ReadAheadE2E {
         Statement running = conn.createStatement();
         Statement waiting = conn.createStatement();
         CompletableFuture<Boolean> slow = CompletableFuture.supplyAsync(() -> {
-            try (ResultSet rs = running.executeQuery("select count(*) from all_objects a, all_objects b")) {
+            try (ResultSet rs = running.executeQuery(MEDIUM_QUERY)) {
                 return rs.next();
             } catch (SQLException e) {
                 throw new RuntimeException(e);
