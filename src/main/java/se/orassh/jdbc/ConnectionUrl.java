@@ -12,7 +12,7 @@ import java.util.Properties;
  *
  * <p>The listener is always reached as {@code localhost:1521} from the SSH host. The allowed
  * forms are {@code host/service}, {@code host|SID/service} and (only for the user
- * {@code / as sysdba}) {@code host|SID}.
+ * {@code / as sysdba}) {@code host|SID} and {@code host|SID/container}.
  */
 public final class ConnectionUrl {
 
@@ -74,6 +74,8 @@ public final class ConnectionUrl {
     /** The name after the slash (service name, or TNS alias with {@code dbType=tns}). Null if absent. */
     public String service() { return service; }
     public DbType dbType() { return dbType; }
+    /** For {@code / as sysdba}: the container to switch to after login (the name after the slash), or null. */
+    public String container() { return osAuth ? service : null; }
     /** Database user without a trailing {@code as sysdba}; {@code /} for operating-system login. */
     public String user() { return dbUser; }
     /** True if the user ends in {@code as sysdba}. */

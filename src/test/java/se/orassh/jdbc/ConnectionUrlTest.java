@@ -86,6 +86,26 @@ class ConnectionUrlTest {
     }
 
     @Test
+    void osLoginWithContainerKeepsTheNameAsContainer() throws Exception {
+        ConnectionUrl u = parse("jdbc:orassh://oracle@db1.example.com|freedb1/db1", "/ as sysdba", null);
+        assertEquals("freedb1", u.sid());
+        assertEquals("db1", u.container());
+        assertTrue(u.osAuthentication());
+    }
+
+    @Test
+    void osLoginWithoutContainerHasNone() throws Exception {
+        assertNull(parse("jdbc:orassh://oracle@h|ORCL", "/ as sysdba", null).container());
+    }
+
+    @Test
+    void ordinaryUserHasNoContainerOnlyAService() throws Exception {
+        ConnectionUrl u = parse("jdbc:orassh://oracle@h|ORCL/PDB1", "scott", "tiger");
+        assertNull(u.container());
+        assertEquals("PDB1", u.service());
+    }
+
+    @Test
     void parsesTnsAndKeyFile() throws Exception {
         ConnectionUrl u = parse(
                 "jdbc:orassh://oracle@db1.example.com/PROD?dbType=tns&ssh.keyFile=/home/me/.ssh/id_ed25519");
@@ -241,8 +261,10 @@ class ConnectionUrlTest {
                 () -> parse("jdbc:orassh://me@h/X", "/ as sysdba", null));
         assertFails("Invalid orassh URL: \"/ as sysdba\" requires host|SID",
                 () -> parse("jdbc:orassh://me@h", "/ as sysdba", null));
-        assertFails("Invalid orassh URL: \"/ as sysdba\" uses host|SID without a service name",
-                () -> parse("jdbc:orassh://me@h|ORCL/X", "/ as sysdba", null));
+        assertFails("Invalid orassh URL: container name for \"/ as sysdba\" has characters that are not allowed: a b",
+                () -> parse("jdbc:orassh://me@h|ORCL/a%20b", "/ as sysdba", null));
+        assertFails("Invalid orassh URL: container name for \"/ as sysdba\" has characters that are not allowed: x;drop",
+                () -> parse("jdbc:orassh://me@h|ORCL/x;drop", "/ as sysdba", null));
         assertFails("Invalid orassh URL: dbType=tns cannot be combined with \"/ as sysdba\"",
                 () -> parse("jdbc:orassh://me@h|ORCL?dbType=tns", "/ as sysdba", null));
     }

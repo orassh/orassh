@@ -49,12 +49,31 @@ final class SqlplusLogin {
         channel.send("prompt " + SqlplusCommand.END_MARKER);
         List<String> out = channel.readUntil(SqlplusCommand.END_MARKER, remaining(deadline));
         if (out.contains(SqlplusCommand.READY_MARKER) && out.contains(SqlplusCommand.END_MARKER)) {
+            switchContainer(url, deadline);
             return;
         }
         if (!out.contains(SqlplusCommand.END_MARKER)) {
             throw failedStart(url, out);
         }
         throw LoginFailures.of(url, out);
+    }
+
+    /** For {@code / as sysdba} with a container name: moves the session there, or fails the login. */
+    private void switchContainer(ConnectionUrl url, long deadline) throws SQLException {
+        String container = url.container();
+        if (container == null) {
+            return;
+        }
+        channel.send(ContainerSwitch.command(container));
+        channel.send("prompt " + SqlplusCommand.END_MARKER);
+        List<String> out = channel.readUntil(SqlplusCommand.END_MARKER, remaining(deadline));
+        if (!out.contains(SqlplusCommand.END_MARKER)) {
+            throw failedStart(url, out);
+        }
+        SQLException failure = ContainerSwitch.failureOf(container, out);
+        if (failure != null) {
+            throw failure;
+        }
     }
 
     private List<String> readUntilTerminal(ConnectionUrl url, long deadline) throws SQLException {

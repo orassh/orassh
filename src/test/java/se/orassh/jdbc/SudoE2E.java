@@ -123,6 +123,22 @@ class SudoE2E {
     }
 
     @Test
+    void sidAndContainerAsSysdbaSwitchesContainerWithSudo() throws Exception {
+        try (Connection c = DriverManager.getConnection(url(SUDO_ACCOUNT, "|" + env.sid, SERVICE),
+                props("/ as sysdba", sudoPassword + "|"))) {
+            assertEquals(SERVICE, selectOne(c, "select sys_context('userenv','con_name') from dual"));
+        }
+    }
+
+    @Test
+    void sidAloneAsSysdbaStaysInTheRootWithSudo() throws Exception {
+        try (Connection c = DriverManager.getConnection(url(SUDO_ACCOUNT, "|" + env.sid, null),
+                props("/ as sysdba", sudoPassword + "|"))) {
+            assertEquals("CDB$ROOT", selectOne(c, "select sys_context('userenv','con_name') from dual"));
+        }
+    }
+
+    @Test
     void serviceWithoutSidWorksWithEnvOracleHome() throws Exception {
         Properties p = props(DB_USER, sudoPassword + "|" + DB_PASSWORD);
         p.setProperty("env.ORACLE_HOME", env.oracleHome);

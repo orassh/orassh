@@ -62,13 +62,18 @@ from the host; there is no setting for another address.
 - Do not put a password in the URL, because URLs end up in logs and
   history. `user:password@` is rejected; use the properties below.
 
-Three forms are allowed:
+Four forms are allowed:
 
 | Form | Meaning |
 |---|---|
 | `host/servicename` | `CONNECT` to `//localhost/servicename`, without `oraenv` |
 | `host\|SID/servicename` | `. oraenv` for the SID, then `CONNECT` to `//localhost/servicename` |
-| `host\|SID` | Only for the user `/ as sysdba`: local login without a listener |
+| `host\|SID` | Only for the user `/ as sysdba`: local login without a listener, in the root container |
+| `host\|SID/container` | Only for the user `/ as sysdba`: as above, then `ALTER SESSION SET CONTAINER=container` |
+
+The name after the slash is the *container* name for `/ as sysdba` (it is
+not looked up through a listener) and the *service name* for every other
+user.
 
 With a SID and an ordinary user the service name is required, otherwise
 you would end up in the CDB root. `dbType=sid` no longer exists.
@@ -77,7 +82,8 @@ Examples:
 
     jdbc:orassh://oracle@db1.example.com/ORCLPDB1
     jdbc:orassh://oracle@db1.example.com:2222|ORCL/ORCLPDB1?env.NLS_LANG=AMERICAN_AMERICA.AL32UTF8
-    jdbc:orassh://oracle@db1.example.com|ORCL            (user: / as sysdba)
+    jdbc:orassh://oracle@db1.example.com|ORCL            (user: / as sysdba, root container)
+    jdbc:orassh://oracle@db1.example.com|ORCL/PDB1       (user: / as sysdba, container PDB1)
     jdbc:orassh://oracle@db1.example.com/PROD?dbType=tns&ssh.keyFile=/home/me/.ssh/id_ed25519
 
 ### Database user and password
@@ -87,10 +93,19 @@ Examples:
 | `scott` | `tiger` | `CONNECT scott/"tiger"@//localhost/svc` |
 | `sys as sysdba` | `tiger` | `CONNECT sys/"tiger"@//localhost/svc AS SYSDBA` |
 | `/ as sysdba` | empty | `CONNECT / AS SYSDBA` |
+| `/ as sysdba` with `host\|SID/PDB1` | empty | `CONNECT / AS SYSDBA`, then `ALTER SESSION SET CONTAINER=PDB1` |
 
 - `as sysdba` is recognised at the end of the user name, in any case.
-- `/ as sysdba` needs the form `host|SID`, and the user on the server (or
-  the `sudo` user) must be in the `dba` group.
+- `/ as sysdba` needs the form `host|SID` or `host|SID/container`, and the
+  user on the server (or the `sudo` user) must be in the `dba` group. With a
+  container name the session is moved there right after login, before the
+  `nls_*` settings are made, so they apply in the container. The name may
+  contain only letters, digits, `_`, `$` and `#`, and start with a letter.
+  If the container does not exist, or the switch fails, the login fails with
+  an `SQLException` that has the Oracle error code and the container name:
+  the connection is never left in the root.
+- `host/name` without a SID, and `dbType=tns`, are still refused for
+  `/ as sysdba`.
 - The password is quoted with `"`, so a password containing `"` is
   rejected.
 
@@ -409,7 +424,7 @@ With `sudo` set, the *Password* field holds two passwords,
 `sudopassword|databasepassword`: see [sudo](#sudo).
 
 The client template covers the usual case, a service name. A SID
-(`host|SID/servicename`) and the user `/ as sysdba` (`host|SID`) need a full
+(`host|SID/servicename`) and the user `/ as sysdba` (`host|SID`, `host|SID/container`) need a full
 URL as described in [Connection URL](#connection-url), not the client
 template.
 

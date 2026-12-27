@@ -102,6 +102,77 @@ class SqlplusLoginTest {
                 && e.getMessage().contains("/etc/oratab"), e.getMessage());
     }
 
+    private static ConnectionUrl osLoginUrl(String address) throws SQLException {
+        Properties p = new Properties();
+        p.setProperty("user", "/ as sysdba");
+        return ConnectionUrl.parse("jdbc:orassh://oracle@dbhost" + address, p);
+    }
+
+    @Test
+    void osLoginWithContainerSwitchesAfterConnect() throws Exception {
+        FakeLineChannel channel = new FakeLineChannel()
+                .reply("ORASSH_TTY")
+                .reply("ORASSH_READY", "ORASSH_END")
+                .reply("ORASSH_END");
+
+        new SqlplusLogin(channel, () -> 0L).run(osLoginUrl("|free/db1"), "/ as sysdba", 1000);
+
+        assertEquals("connect / as sysdba", channel.sent.get(1));
+        assertEquals("alter session set container=db1;", channel.sent.get(4));
+        assertEquals("prompt ORASSH_END", channel.sent.get(5));
+    }
+
+    @Test
+    void osLoginWithoutContainerSendsNoSwitch() throws Exception {
+        FakeLineChannel channel = new FakeLineChannel()
+                .reply("ORASSH_TTY")
+                .reply("ORASSH_READY", "ORASSH_END");
+
+        new SqlplusLogin(channel, () -> 0L).run(osLoginUrl("|free"), "/ as sysdba", 1000);
+
+        assertEquals(4, channel.sent.size());
+    }
+
+    @Test
+    void ordinaryUserGetsNoSwitchAndTheSameConnect() throws Exception {
+        FakeLineChannel channel = new FakeLineChannel()
+                .reply("ORASSH_TTY")
+                .reply("ORASSH_READY", "ORASSH_END");
+
+        new SqlplusLogin(channel, () -> 0L).run(sidUrl(), CONNECT, 1000);
+
+        assertEquals(4, channel.sent.size());
+        assertEquals("connect " + CONNECT, channel.sent.get(1));
+    }
+
+    @Test
+    void missingContainerFailsTheLoginWithCodeAndName() throws Exception {
+        FakeLineChannel channel = new FakeLineChannel()
+                .reply("ORASSH_TTY")
+                .reply("ORASSH_READY", "ORASSH_END")
+                .reply("ERROR at line 1:", "ORA-65011: Pluggable database NOPE does not exist.", "ORASSH_END");
+
+        SQLException e = assertThrows(SQLException.class,
+                () -> new SqlplusLogin(channel, () -> 0L).run(osLoginUrl("|free/nope"), "/ as sysdba", 1000));
+
+        assertEquals(65011, e.getErrorCode());
+        assertEquals("08004", e.getSQLState());
+        assertTrue(e.getMessage().contains("nope") && e.getMessage().contains("ORA-65011"), e.getMessage());
+    }
+
+    @Test
+    void connectionLostDuringTheSwitchIsALostConnection() throws Exception {
+        FakeLineChannel channel = new FakeLineChannel()
+                .reply("ORASSH_TTY")
+                .reply("ORASSH_READY", "ORASSH_END")
+                .reply();
+
+        SQLException e = assertThrows(SQLException.class,
+                () -> new SqlplusLogin(channel, () -> 0L).run(osLoginUrl("|free/db1"), "/ as sysdba", 1000));
+
+        assertEquals("08006", e.getSQLState());
+    }
+
     private static ConnectionUrl sidUrl() throws SQLException {
         Properties p = new Properties();
         p.setProperty("user", "scott");
