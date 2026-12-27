@@ -97,6 +97,8 @@ class ReadAheadE2E {
         while (!env.shell("pgrep -x sqlplus || true").trim().isEmpty() && System.nanoTime() < deadline) {
             Thread.sleep(250);
         }
+        String left = env.shell("ps -eo pid,ppid,stat,args | grep '[s]qlplus' || true").trim();
+        assertTrue(left.isEmpty(), "sqlplus processes left behind: " + left);
     }
 
     private static ResultSet numbers(Statement s, int count) throws SQLException {
